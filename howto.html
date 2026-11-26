@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Claude Built This Site</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Atlas tokens; a reading page: one column near 80 characters, wide content in its own boxes. */
+  :root {
+    color-scheme: light;
+    --bg: #f4f5f2; --surface: #ffffff; --ink: #1d2421; --muted: #5d6762; --line: #d9ddd8; --soft: #eceee9;
+    --link: #0b5c99; --focus: #1d2421; --accent: #1f6fc5; --optbg: #e9ece7; --optfg: #4d5651; --shadow: 0 6px 24px rgba(0,0,0,.12);
+    --f-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --f-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #141917; --surface: #1c2220; --ink: #e7ebe7; --muted: #9aa49f; --line: #2f3734; --soft: #242a27;
+      --link: #8cc4f5; --focus: #e7ebe7; --accent: #4a9ff0; --optbg: #2a302d; --optfg: #c3cac5; --shadow: 0 6px 24px rgba(0,0,0,.5);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #141917; --surface: #1c2220; --ink: #e7ebe7; --muted: #9aa49f; --line: #2f3734; --soft: #242a27;
+    --link: #8cc4f5; --focus: #e7ebe7; --accent: #4a9ff0; --optbg: #2a302d; --optfg: #c3cac5; --shadow: 0 6px 24px rgba(0,0,0,.5);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15.5px/1.6 var(--f-body); }
+  a { color: var(--link); }
+  a:focus-visible, button:focus-visible, summary:focus-visible, .box:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding-block: 26px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 22px; }
+  .wrap { grid-template-columns: minmax(0, 1fr); } .wrap > * { min-width: 0; }   /* wide tables and charts scroll in their own boxes, never the page */
+  .eyebrow { font: 500 12px/1.4 var(--f-data); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+  h1 { font-size: clamp(30px, 4.4vw, 42px); line-height: 1.08; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 10px; }
+  h2 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; scroll-margin-top: 12px; text-wrap: balance; }
+  h3 { font-size: 16px; margin: 16px 0 4px; }
+  p, li { max-width: 80ch; } p { margin: 0 0 10px; }
+  .lede { color: var(--muted); font-size: 16.5px; margin: 0; max-width: 72ch; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px 14px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px 8px; list-style: none; padding: 0; margin: 14px 0 0; }
+  .toc a { display: inline-block; padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); text-decoration: none; font-size: 13.5px; }
+  .toc a:hover { border-color: var(--muted); }
+  .opt { display: inline-block; font: 600 10.5px/1 var(--f-data); letter-spacing: .08em; text-transform: uppercase; background: var(--optbg); color: var(--optfg); padding: 4px 7px; border-radius: 4px; margin-bottom: 6px; }
+  code { font: 13px var(--f-data); background: var(--soft); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  pre { font: 13px/1.55 var(--f-data); background: var(--soft); border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 12px; }
+  dl.steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; }
+  dl.steps > div { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; }
+  dl.steps dt { font-weight: 700; } dl.steps dd { margin: 2px 0 0; color: var(--ink); }
+  .tips { background: var(--soft); border-radius: 8px; padding: 10px 14px; font-size: 14.5px; margin: 0 0 12px; }
+
+  ol.prompts { list-style: none; counter-reset: p; padding: 0; margin: 0 0 6px; display: grid; gap: 8px; }
+  ol.prompts > li { counter-increment: p; position: relative; padding: 9px 12px 9px 46px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); max-width: none; }
+  ol.prompts > li::before { content: counter(p); position: absolute; left: 12px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--surface); font: 600 11.5px/24px var(--f-data); text-align: center; }
+  .prompt { margin: 0; font-family: var(--f-data); font-size: 13.5px; overflow-wrap: anywhere; }
+  .why { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); }
+  .grp { font: 600 12px/1.3 var(--f-data); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 18px 0 8px; }
+
+  .pages3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .pg { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--bg); }
+  .pg .k { font: 600 11px var(--f-data); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .pg h3 { margin: 2px 0 6px; } .pg p { font-size: 14px; margin: 0 0 8px; } .pg .sets { color: var(--muted); }
+
+  .tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { font: 600 11px/1.3 var(--f-data); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--soft); }
+  td:first-child { font-weight: 600; min-width: 11em; } td { min-width: 12em; }
+  tr:last-child td { border-bottom: 0; }
+
+  .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 8px 0; }
+  .ph h3 { font: 600 12px var(--f-data); letter-spacing: .08em; text-transform: uppercase; margin: 0 0 6px; color: var(--accent); }
+  .ph ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  .box { position: relative; display: block; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 6px 8px; background: var(--bg); font-size: 12.5px; line-height: 1.35; max-width: none; cursor: help; }
+  .box b { display: block; font: 600 10.5px var(--f-data); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .box .pop { display: none; position: absolute; z-index: 5; left: 0; top: calc(100% + 4px); width: 260px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font: 12.5px/1.45 var(--f-data); color: var(--ink); }
+  .box:hover .pop, .box:focus .pop { display: block; }
+  .ph:nth-child(4) .box .pop, .ph:nth-child(5) .box .pop { left: auto; right: 0; }
+  .loop { font-size: 13.5px; color: var(--muted); margin: 6px 0 0; }
+
+  .pagenav { display: flex; justify-content: flex-start; }
+  .pn-prev { color: var(--link); background: none; border: 0; cursor: pointer; padding: 0; font: inherit; font-size: 14px; }
+  footer { border-top: 4px solid var(--ink); padding-top: 16px; font-size: 12.5px; color: var(--muted); }
+  footer p { margin: 0 0 6px; max-width: 100ch; }
+
+  @media (max-width: 900px) { .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } .box .pop { left: 0; right: auto; width: 220px; } }
+  @media (max-width: 700px) { .pages3 { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 560px) {
+    .flow { grid-template-columns: minmax(0, 1fr); }
+    .ph:nth-child(4) .box .pop, .ph:nth-child(5) .box .pop { left: 0; right: auto; }
+    table.stack thead { display: none; }
+    table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100%; }
+    table.stack tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+    table.stack td { border: 0; padding: 3px 12px; min-width: 0; }
+    table.stack td:not(:first-child)::before { display: block; font: 600 10.5px var(--f-data); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    table.stack td:nth-child(2)::before { content: "What we found"; }
+    table.stack td:nth-child(3)::before { content: "What we decided"; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Behind the atlas</p>
+    <h1>How Claude built this site</h1>
+    <p class="lede">This site was built in one long conversation between its editor and Claude. The editor set the questions, picked the sources and made the editorial calls; Claude pulled the data, ran the analysis, wrote the code and drafted the text, then revised it prompt by prompt. This page explains where the data comes from, how the three pages fit together, how the numbers were calculated, what we worried about, and the prompts that got it built.</p>
+    <ul class="toc" aria-label="On this page">
+      <li><a href="#h-data">1. Getting the data</a></li>
+      <li><a href="#h-setup">2. Set up Claude</a></li>
+      <li><a href="#h-prompts">3. Key prompts</a></li>
+      <li><a href="#h-story">4. The story in three pages</a></li>
+      <li><a href="#h-methods">5. Analysis and statistics</a></li>
+      <li><a href="#h-reliability">6. Reliability decisions</a></li>
+      <li><a href="#h-counting">7. Why counting is hard</a></li>
+      <li><a href="#h-flow">8. Process diagram</a></li>
+      <li><a href="#h-weekly">9. Weekly updates (optional)</a></li>
+    </ul>
+  </header>
+
+  <section id="h-data" aria-labelledby="t1">
+    <h2 id="t1">1. Where to get the data, step by step</h2>
+    <dl class="steps">
+      <div><dt>Data centers: FracTracker Alliance</dt><dd>Open FracTracker's <a href="https://www.fractracker.org/data-centers/" target="_blank" rel="noopener noreferrer">data center tracker</a> and its public Google Sheet (tab "FracTracker Data Centers"). Each row is a facility with a status (Operating, Proposed, Approved, Cancelled and so on), coordinates, a location-confidence rating, operator, size class, megawatts, community pushback fields and source links: 1,733 rows and 44 columns. We used the 536 rows with status Operating for page 1 and 1,197 proposed, approved, suspended, expanding or cancelled projects for page 3. Claude exported the sheet as <code>dc.csv</code> through its public CSV address:
+        <pre>curl -L -o dc.csv "https://docs.google.com/spreadsheets/d/1JJ6kcVo-NjlAYtznwHOki2DVl4WWV6lhy-eXhFCdKKU/gviz/tq?tqx=out:csv&amp;sheet=FracTracker%20Data%20Centers"</pre></dd></div>
+      <div><dt>Local restrictions: The Data Center Policy Database</dt><dd>Download the export from <a href="https://www.datacenterpolicy.com/database" target="_blank" rel="noopener noreferrer">datacenterpolicy.com</a> (Bridges et al., 2026, <a href="https://doi.org/10.17613/PVSTG-4A775" target="_blank" rel="noopener noreferrer">doi.org/10.17613/PVSTG-4A775</a>) and save it in the folder as <code>policies.csv</code> (1,801 federal, state and local policies; export dated Nov 17, 2026). We kept local policies with status Passed or Signed/Enacted: 469 actions in 339 counties. The original file is kept as <code>policies_backup_before_fixes.csv</code>.</dd></div>
+      <div><dt>Map outlines: downloaded once, with approval</dt><dd>The county, state and national outlines come from <a href="https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json" target="_blank" rel="noopener noreferrer">us-atlas 3.0.1</a> (Census cartographic boundaries). Claude asked before downloading it, then wrapped it as a script (<code>site/data/counties-10m.js</code>) because the published artifact can't fetch data files.</dd></div>
+      <div><dt>Town locations: two Census files, with approval</dt><dd>To place town-level restrictions at the town rather than the county center, Claude downloaded the 2024 Census Gazetteer files for <a href="https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_place_national.zip" target="_blank" rel="noopener noreferrer">places</a> and <a href="https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_cousubs_national.zip" target="_blank" rel="noopener noreferrer">county subdivisions</a> (townships and New England, New York and Wisconsin towns) into <code>data_raw/</code>. The incorporated places in the same file are the "random towns" in the page 3 baseline.</dd></div>
+      <div><dt>Charts made elsewhere</dt><dd>The year-by-year line chart was built in <a href="https://datawrapper.dwcdn.net/p2XjD/2/" target="_blank" rel="noopener noreferrer">Datawrapper</a> and the state-by-type treemap in <a href="https://public.flourish.studio/visualisation/31052165/" target="_blank" rel="noopener noreferrer">Flourish</a>. Claude made the CSV for each (<code>local_actions_by_year.csv</code>, <code>local_actions_by_state_type.csv</code>); the editor built the charts on each tool's website and saved PNGs in the folder (<code>trend.png</code>, <code>treemap.png</code>), and Claude placed the images on page 2, linked to the live charts. A Claude artifact can't load outside embeds, so the images stand in for the interactive versions.</dd></div>
+    </dl>
+  </section>
+
+  <section id="h-setup" aria-labelledby="t2">
+    <h2 id="t2">2. Setting up the Claude environment</h2>
+    <p>Before the first prompt, give Claude a home for the work, a folder for the data files, and access to the data sources. Menu names change over time; Claude's help center has the current steps.</p>
+    <dl class="steps">
+      <div><dt>Install the Claude desktop app and sign in</dt><dd>Working on files in a local folder needs a paid plan. On Team and Enterprise plans, an admin may need to turn these features on.</dd></div>
+      <div><dt>Create a Project (recommended)</dt><dd>In Claude, open Projects and create one, for example "U.S. Data Center Atlas", with a one-line description of the goal.</dd></div>
+      <div><dt>Add project instructions</dt><dd>Set standing rules every chat follows, for example: "Cite FracTracker Alliance and the Data Center Policy Database on every page. Always include a Last updated date and the date the data was last refreshed. Show me corrections before making them."</dd></div>
+      <div><dt>Make a folder on your computer</dt><dd>Create a folder for the assignment and save <code>policies.csv</code> in it. Everything Claude makes is saved here too.</dd></div>
+      <div><dt>Give Claude the folder</dt><dd>This site was built in the desktop app's Code tab, pointed at that folder: Claude can read <code>policies.csv</code>, run Python and save results next to it, and nothing outside the folder is visible to it. Install Python 3 with <code>numpy</code>, <code>scipy</code> and <code>statsmodels</code> for the analysis scripts.</dd></div>
+      <div><dt>Ask Claude to keep the build scripts in the folder</dt><dd>Every step here is a rerunnable script in <code>scripts/</code>, with results in <code>analysis/</code> and the published pages in <code>site/</code>. That is what a weekly update (section 9) would rerun.</dd></div>
+    </dl>
+  </section>
+
+  <section id="h-prompts" aria-labelledby="t3">
+    <h2 id="t3">3. The prompts, in order</h2>
+    <p class="tips"><b>Tips that prevent most confusion:</b> give one instruction per prompt; name the exact sheet, file and columns; say "don't build yet" when you want a plan; ask to see corrections before they're made; after each change, look at the published page before the next prompt.</p>
+    <p class="grp">A. Check the data before building</p>
+    <ol class="prompts">
+      <li><p class="prompt">Read the "FracTracker Data Centers" tab of Google Sheet 1JJ6kcVo-NjlAYtznwHOki2DVl4WWV6lhy-eXhFCdKKU. List its columns, count rows by status, and flag rows with missing coordinates or dates. Don't build anything yet.</p><p class="why">Know what the data can and can't do: 1,733 rows, 7 statuses, no missing coordinates, 3 rows without record dates.</p></li>
+      <li><p class="prompt">Read policies.csv from my folder. Count policies by status, type and level (state or local), and show the date range. Keep only local policies with status Passed or Signed/Enacted.</p><p class="why">Sets the restriction dataset: 469 local actions.</p></li>
+      <li><p class="prompt">I'll add it now</p><p class="why">The file wasn't in the folder yet; Claude waited, then found it.</p></li>
+      <li><p class="prompt">Check each local policy's state against its county and its source link. List any that don't match, and show me the list before correcting anything.</p><p class="why">This is how the Laurens County error was caught: an Alabama listing for a South Carolina moratorium.</p></li>
+      <li><p class="prompt">Yes, apply fixes</p><p class="why">Eight records corrected, with a backup and a check that only those rows changed.</p></li>
+    </ol>
+    <p class="grp">B. The two maps</p>
+    <ol class="prompts" start="6" style="counter-reset: p 5">
+      <li><p class="prompt">Plan a four-page site: operating data centers, local restrictions, how the two are connected ("Backlash next door"), and how Claude built the site. For each page, write one sentence saying what question it answers, and list its maps and charts. Don't build yet.</p><p class="why">The outline every later prompt builds on.</p></li>
+      <li><p class="prompt">Build a symbol map of FracTracker sites with status Operating, all location-confidence levels. Size dots by size class, color them bright orange where community pushback is Yes, and give a dashed outline to sites whose location confidence isn't High. Add zoom buttons, a hover tooltip, and a side panel with a facility's details and source links when a dot is clicked.</p><p class="why">Shows uncertainty instead of hiding it.</p></li>
+      <li><p class="prompt">Add a state table with facilities, hyperscale or mega campuses, sites with a reported MW figure, and total reported MW. Only add single MW values, skip ranges, and explain that under the table. In the footer, cite FracTracker Alliance, say its list of operating sites is still incomplete, and add a "Last updated" date.</p><p class="why">Prevents a misleading capacity total.</p></li>
+      <li><p class="prompt">Build a county map of the local policies. Color each county by its strongest action: ban, then moratorium, then zoning. Show expired moratoria in a lighter color, and use colors that are easy to tell apart. When a county is clicked, list its policies in a side panel with the place, type, date passed and source link.</p><p class="why">The core map. Naming the color rule avoids ambiguous counties.</p></li>
+      <li><p class="prompt">https://www.datacenterpolicy.com/database</p><p class="why">The source, so the footer could use its suggested citation and DOI.</p></li>
+      <li><p class="prompt">Add filters for each policy type, a "hide expired moratoria" checkbox, and summary numbers above the map that update with the filters. Add a table of states below the map. In the footer, cite The Data Center Policy Database with its suggested citation and DOI, and add a "Last updated" date.</p><p class="why">Keeps the headline numbers consistent with what the map shows.</p></li>
+    </ol>
+    <p class="grp">C. Charts made elsewhere, and keeping them consistent</p>
+    <ol class="prompts" start="12" style="counter-reset: p 11">
+      <li><p class="prompt">Make two CSVs and save them to my folder: local actions passed per year by type, ready for a Datawrapper line chart; and local actions by state and type, ready for a Flourish treemap.</p><p class="why">You build the charts on each tool's website.</p></li>
+      <li><p class="prompt">numbers don't match, check these: [Datawrapper chart] and [Flourish treemap] and deliver correct csv files</p><p class="why">Claude read the data behind both published charts and matched their type rule cell for cell.</p></li>
+      <li><p class="prompt">Yes, align the map</p><p class="why">One type rule, shared by the map and the CSVs.</p></li>
+      <li><p class="prompt">Add my two chart images from the folder, trend.png and treemap.png, below the map at their original size. Link each to its live chart.</p><p class="why">Images show inside the Claude artifact; the links open the interactive versions.</p></li>
+    </ol>
+    <p class="grp">D. Combine into one site and publish</p>
+    <ol class="prompts" start="16" style="counter-reset: p 15">
+      <li><p class="prompt">Combine the two maps into one site with tab navigation, operating data centers first. Keep each page's filters, colors and footer working independently. Publish it as an artifact and give me the link.</p><p class="why">Turns two tools into one story.</p></li>
+      <li><p class="prompt">There are several errors. The base map could not load (Failed to fetch). … The charts have different sizes. fix this to make it like this: [reference site]</p><p class="why">The artifact viewer blocks data fetches, so the outlines now load as a script.</p></li>
+    </ol>
+    <p class="grp">E. The analysis (page 3)</p>
+    <ol class="prompts" start="18" style="counter-reset: p 17">
+      <li><p class="prompt">Propose two or three methods to test whether local restrictions are geographically related to operating and proposed data centers. Explain the tradeoffs of each. Don't run anything yet.</p><p class="why">A plan you can question before any numbers exist.</p></li>
+      <li><p class="prompt">Use distance bands. For each restriction, compute the straight-line miles to the nearest operating data center and group them into under 25, 25–50, 50–100 and 100+ miles. Show how the mix changes by quarter. Then group operating sites into hubs by chaining together sites within 25 miles of each other, call a hub "big" if it has 12 or more sites, and list the big hubs.</p><p class="why">The "fanning out" finding, and a hub definition readers can check.</p></li>
+      <li><p class="prompt">Yes, use town locations</p><p class="why">Placing restrictions at their towns instead of county centers.</p></li>
+      <li><p class="prompt">For restrictions since mid-2024, what share came after FracTracker logged a proposal within 25 miles? Compare it with random U.S. towns given the same dates, and report the median gap in months.</p><p class="why">The baseline shows whether 63% means anything.</p></li>
+      <li><p class="prompt">For each state, count operating sites, proposals and restrictions, and report a rank correlation of restrictions with each. Then run a negative binomial regression of each state's restriction count on log2(1 + operating) and log2(1 + proposed). Show each effect per doubling with 95% intervals, and check whether it holds without Virginia and Texas. Show me the results before charting them.</p><p class="why">Separates the two effects and tests the outliers.</p></li>
+      <li><p class="prompt">Yes, chart them</p><p class="why">Scatter plots and a forest plot.</p></li>
+      <li><p class="prompt">Yes, add a tab</p><p class="why">A third tab for the charts.</p></li>
+      <li><p class="prompt">Build page 3, "Backlash next door," from these results: an animated map of hubs and restrictions, a quarterly column chart by distance band, two state scatter plots on log scales with trend lines, a forest plot of the regression, plain-language takeaways and a methods note. Add a caveat that outliers may reflect gaps in FracTracker's data.</p><p class="why">Turns the analysis into a readable story.</p></li>
+      <li><p class="prompt">republish</p><p class="why">Same link, new version.</p></li>
+    </ol>
+    <p class="grp">F. Document, check, match the model site and publish</p>
+    <ol class="prompts" start="27" style="counter-reset: p 26">
+      <li><p class="prompt">Add a fourth page, "How Claude built this site," linked from the navigation. Cover where to get each dataset, how to set up the Claude Project and folder, the prompts used in order, the question each of the three pages answers, the analysis and statistical methods, a table of reliability concerns and what we decided, and why counting data centers is hard.</p><p class="why">Makes the work transparent and repeatable.</p></li>
+      <li><p class="prompt">Check every number in the text of all four pages against the data, and check the site at desktop and phone widths in light and dark mode. List any numbers that don't match and anything that overlaps, gets cut off or scrolls sideways. Don't fix anything until I've seen the list.</p><p class="why">The last accuracy pass: 111 numbers rechecked from the raw files.</p></li>
+      <li><p class="prompt">Fix all of them</p><p class="why">Three wording fixes and five layout fixes, then a full recheck.</p></li>
+      <li><p class="prompt">there are still significant differences between what I was supposed to make (https://hqu.github.io/us_data_centers_atlas/) and what I currently have. Check each page. Apply necessary changes to the project I currently have.</p><p class="why">Brought every page in line with the model atlas: navigation and theme toggle, info boxes and search, the timeline, the extra page 3 analyses, and this page's structure.</p></li>
+      <li><p class="prompt">Publish the final version of the site as an artifact and give me its link. make all final changes to How Claude built this site page</p><p class="why">Brought this page up to date (this prompt, the final step in the diagram, and how the numbers differ from the model atlas), then republished all four pages to the same link.</p></li>
+    </ol>
+  </section>
+
+  <section id="h-story" aria-labelledby="t4">
+    <h2 id="t4">4. The narrative sequence across the three pages</h2>
+    <p>The pages run from "what exists" to "who is pushing back" to "how the two are connected." Each page answers one question and sets up the next.</p>
+    <div class="pages3">
+      <div class="pg"><span class="k">Page 1</span><h3>Operating data centers</h3><p><b>Question:</b> where is the installed base? A symbol map of 536 operating sites, sized by capacity class, with orange dots where FracTracker reports community pushback, a list of the largest facilities, and a state table of where they cluster.</p><p class="sets">Sets up: the industry is concentrated in a few hubs, led by Northern Virginia and Atlanta.</p></div>
+      <div class="pg"><span class="k">Page 2</span><h3>Local restrictions</h3><p><b>Question:</b> where are communities saying no? A county map of 469 moratoria, bans and zoning rules with a month-by-month timeline, a list of the most recent actions, a year-by-year chart and a treemap by state and type.</p><p class="sets">Sets up: the restrictions are spreading fast, and many are far from the hubs on page 1.</p></div>
+      <div class="pg"><span class="k">Page 3</span><h3>Backlash next door</h3><p><b>Question:</b> what sparks a restriction? Restrictions started near hubs, then fanned out. Most came after a proposal nearby. Across states, proposals predict restrictions; existing data centers add nothing once proposals are counted.</p><p class="sets">Payoff: towns react to the next project, not the last one.</p></div>
+    </div>
+  </section>
+
+  <section id="h-methods" aria-labelledby="t5">
+    <h2 id="t5">5. Data analysis and statistical methods</h2>
+    <h3>Cleaning and joining</h3>
+    <ul>
+      <li>Each local policy's state was checked against its county and its source link; 8 records were corrected (three wrong or misspelled states, five misspelled place names) and 3 with a source pointing to another county were flagged, not changed.</li>
+      <li>Each policy was attached to Census county codes by name within its state, handling independent cities and consolidated governments. Town and township actions are shown on the county that contains them; a county is colored by its strongest action (ban, then moratorium, then zoning).</li>
+      <li>One type rule everywhere: a policy tagged with a moratorium is a moratorium (even if also tagged "ban"); otherwise a ban; everything else is a zoning or siting rule. Madison County, NC's 2023 "Limited Moratorium", tagged only as zoning, counts as a moratorium.</li>
+      <li>A moratorium counts as expired once its listed end date has passed. On the timeline, "expired" is judged against the month being shown, not today.</li>
+      <li>Capacity totals add only single megawatt figures; ranges such as "150–400" are left out, so reported MW is a minimum.</li>
+    </ul>
+    <h3>Distance and hubs (page 3)</h3>
+    <ul>
+      <li>Restrictions are placed at their town (259, matched to the 2024 Census Gazetteer files of places and county subdivisions) or at the county center (209 county-wide policies, plus 1 that couldn't be placed).</li>
+      <li>Straight-line (haversine) miles from each restriction to the nearest operating data center, grouped into under 25, 25–50, 50–100 and 100+ miles.</li>
+      <li>Hubs use single-linkage clustering: operating sites are chained together when each is within 25 miles of another site in the group. A big hub has 12 or more sites; eight qualify.</li>
+      <li>"Proposal first": a restriction counts as following a proposal if FracTracker logged a project within 25 miles before the restriction's date. Result: 63% of the 450 restrictions since mid-2024, with a median gap of about 7 months.</li>
+      <li>Random-town baseline: each restriction is paired with a random incorporated Census place (or a random county center, for county-wide policies) tested against the same date, 2,000 times with a fixed seed: 33% nationally, 38% within the same state. The same pairing gives the share of restrictions expected in each distance band by geography alone.</li>
+    </ul>
+    <h3>Comparing states</h3>
+    <ul>
+      <li>Match score is a Spearman rank correlation across the 50 states: 0.54 for operating data centers vs. restrictions, 0.67 for proposals vs. restrictions. Both are very unlikely to be chance.</li>
+      <li>Trend lines on the scatter plots are least-squares fits of log(1 + restrictions) on log(1 + count); the "explains" figure is that fit's R² (28% for operating, 41% for proposals, 41% together).</li>
+      <li>Main model: a negative binomial regression of each state's restriction count on log2(1 + operating) and log2(1 + proposed), so each coefficient reads as the change per doubling. Negative binomial rather than Poisson because the counts vary far more than Poisson allows (fitted α = 0.60). Holding the other constant, proposals: +63% restrictions per doubling (p &lt; 0.001); operating: −1% (p = 0.92).</li>
+      <li>Checks: the two predictors are correlated (r = 0.76) but not enough to destabilize the model (variance inflation factor 2.3). Dropping Virginia and Texas, together or alone, does not change the result.</li>
+      <li>What it can't say: these are associations among 50 states, not proof of cause.</li>
+    </ul>
+    <h3>Design checks</h3>
+    <p>Color sets were run through a colorblind-safety validator in light and dark themes; every page was checked in a browser at desktop and phone widths in both themes; and every number in the text was recomputed from the raw files by a separate script.</p>
+  </section>
+
+  <section id="h-reliability" aria-labelledby="t6">
+    <h2 id="t6">6. Concerns and decisions about reliability, accuracy and completeness</h2>
+    <div class="tbl"><table class="stack">
+      <thead><tr><th>Concern</th><th>What we found</th><th>What we decided</th></tr></thead>
+      <tbody>
+        <tr><td>Undercounted operating sites</td><td>FracTracker says its list of existing data centers is still being filled in. It lists no operating sites in Florida, Kansas or Utah and one in Michigan.</td><td>Say so in every footer. On page 3, flag that distances in those states are overstated and that some outliers may be data gaps.</td></tr>
+        <tr><td>Approximate locations</td><td>7 operating sites have medium or low location confidence.</td><td>Show all of them, with a dashed outline instead of dropping them.</td></tr>
+        <tr><td>Capacity is patchy</td><td>328 of 536 operating sites have no megawatt figure; 19 give a range such as "150–400".</td><td>Sum only single numbers, label the total "Reported MW", show how many sites it covers, and explain it under the table.</td></tr>
+        <tr><td>Dates that aren't what they seem</td><td>FracTracker has no opening dates for operating sites; its record date is when a row was added, and 102 proposals arrived in its first load in April 2024.</td><td>No timeline on page 1. On page 3, proposal dates are treated as "first logged" and the random baseline uses the same dates, which makes the proposal-first test conservative.</td></tr>
+        <tr><td>Errors in the source</td><td>The Laurens County moratorium was filed under Alabama but is in South Carolina, per its own source; DeKalb County's amendment was filed under Illinois but is in Georgia; five county or place names were misspelled.</td><td>Correct them after review, keep the original file, and name the corrections in the page 2 notes.</td></tr>
+        <tr><td>Sources that point elsewhere</td><td>3 policies (Plain, OH; Northampton County, NC; Muncy, PA) link to sources about a different county.</td><td>Leave them as recorded and flag them; they need a person to read the source.</td></tr>
+        <tr><td>Broad categories</td><td>"Zoning & siting rules" mixes limits with rules that simply say where data centers may go, and some policies carry both a moratorium and a ban tag.</td><td>One documented type rule, shared with the Datawrapper and Flourish charts so every number agrees; explain it and color it apart from bans and moratoria.</td></tr>
+        <tr><td>Restrictions have no coordinates</td><td>County centers can be off by about 14 miles, too much for a 25-mile band.</td><td>Place restrictions at their towns using the Census files; 28 changed band, mostly moving closer to an operating site.</td></tr>
+        <tr><td>Hubs that chain too far</td><td>Single linkage stretches Northern Virginia to an 80-mile span.</td><td>Report each hub's span alongside its size.</td></tr>
+        <tr><td>Small, uncontrolled state model</td><td>50 states, correlated predictors, no population or local-government controls.</td><td>Report intervals, a robustness check without Virginia and Texas, and the limits in plain language.</td></tr>
+        <tr><td>Published chart footnotes</td><td>The chart images say "2026 runs through Nov 22", but the latest recorded action is Nov 3; the treemap says one undated record is excluded, but it counts all 469.</td><td>Flagged for correction in Datawrapper and Flourish; the site's own CSVs and text use the correct figures.</td></tr>
+        <tr><td>Differences from the model atlas</td><td>This site follows the course's model atlas page by page, but a few numbers differ: 339 counties rather than 338 and 300 moratoria in effect rather than 303 (data through Nov 26 rather than Nov 22); a 33% random-town baseline rather than 48%; and the distance band that beats chance is under 25 miles, not 25–50 miles.</td><td>Report our own results. The baseline gap comes from the choice of random towns: all incorporated Census places here, against about 3,000 towns with 1,000+ residents in the model. Larger towns sit closer to data centers, so their baseline is higher. Either way, restrictions follow nearby proposals more often than chance.</td></tr>
+        <tr><td>Things a Claude artifact can't show</td><td>The model atlas embeds live Datawrapper and Flourish charts, videos and a newsletter sign-up.</td><td>Use chart images linked to the live charts, and leave out the videos and sign-up.</td></tr>
+        <tr><td>Snapshot data</td><td>Both trackers change weekly.</td><td>Every page carries a "Last updated" date, the date the data was last refreshed and the newest record in each source.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="h-counting" aria-labelledby="t7">
+    <h2 id="t7">7. Why counting, measuring and defining data centers is hard</h2>
+    <p>What counts as a data center or a "restriction" shapes these maps, and bias can enter at every stage: in how the trackers define their categories, in what they manage to collect, and in our own choices, such as the 25-mile radius, the 12-site hub rule, county shading that enlarges rural places, and orange for pushback.</p>
+    <ul>
+      <li><b>There is no official registry.</b> No federal list of data centers exists. FracTracker builds its list from news, public records, partner groups and tips; 1,122 of its 1,733 records come from media monitoring, which may notice contested projects more than quiet approvals.</li>
+      <li><b>What counts as a data center?</b> The same word covers a telecom closet, a colocation building, a cloud campus, a crypto-mining warehouse and a multi-gigawatt AI campus. Atlanta's Edged ATL01-1, -2 and -3 are separate records that share one set of coordinates, and 20 records share exact coordinates with another.</li>
+      <li><b>One project, many names.</b> 134 records are named "Project …", and 23 note a nondisclosure agreement that kept officials from naming the company. Deduplicating is judgment, not arithmetic.</li>
+      <li><b>Which measure of size?</b> 315 of 536 operating sites have no size class and 328 report no megawatts; others give ranges, or mix utility hookup capacity with computing load.</li>
+      <li><b>Status moves fast.</b> A project can be proposed, approved, paused, cancelled and revived within a year, and 70 records are expansions at existing sites. Any count is a snapshot.</li>
+      <li><b>Policy is a moving target too.</b> Moratoria expire or get extended, zoning rules get rewritten, and state laws can preempt local action. A "restriction" today may be lifted next month.</li>
+    </ul>
+  </section>
+
+  <section id="h-flow" aria-labelledby="t8">
+    <h2 id="t8">8. From idea to finished site: the process</h2>
+    <p>Each box is a prompt or group of prompts from the conversation. Work moved left to right, but the last two stages looped many times. Hover over or tab to a box to see the prompt behind it.</p>
+    <div class="flow">
+      <div class="ph"><h3>Check</h3><ul>
+        <li class="box" tabindex="0"><b>profile</b>Read both datasets<span class="pop">Read the "FracTracker Data Centers" tab… Read policies.csv… Don't build anything yet.</span></li>
+        <li class="box" tabindex="0"><b>accuracy</b>Check states against sources; fix 8<span class="pop">Check each local policy's state against its county and its source link… show me the list before correcting anything.</span></li>
+        <li class="box" tabindex="0"><b>plan</b>Four-page outline<span class="pop">Plan a four-page site… Don't build yet.</span></li>
+      </ul></div>
+      <div class="ph"><h3>Build</h3><ul>
+        <li class="box" tabindex="0"><b>map</b>Operating sites symbol map<span class="pop">Build a symbol map of FracTracker sites with status Operating… Add a state table…</span></li>
+        <li class="box" tabindex="0"><b>map</b>County map of restrictions<span class="pop">Build a county map of the local policies… Add filters… summary numbers… table of states.</span></li>
+        <li class="box" tabindex="0"><b>charts</b>Datawrapper and Flourish<span class="pop">Make two CSVs… numbers don't match, check these… Add my two chart images…</span></li>
+      </ul></div>
+      <div class="ph"><h3>Publish</h3><ul>
+        <li class="box" tabindex="0"><b>site</b>Combine into tabs; publish<span class="pop">Combine the two maps into one site with tab navigation… Publish it as an artifact.</span></li>
+        <li class="box" tabindex="0"><b>fix</b>Outlines as a script<span class="pop">The base map could not load (Failed to fetch)… fix this.</span></li>
+      </ul></div>
+      <div class="ph"><h3>Analyze</h3><ul>
+        <li class="box" tabindex="0"><b>method</b>Propose tests<span class="pop">Propose two or three methods… Don't run anything yet.</span></li>
+        <li class="box" tabindex="0"><b>distance</b>Bands, hubs, town locations<span class="pop">Use distance bands… group operating sites into hubs… Yes, use town locations.</span></li>
+        <li class="box" tabindex="0"><b>timing</b>Proposal first vs. random towns<span class="pop">For restrictions since mid-2024, what share came after FracTracker logged a proposal within 25 miles?</span></li>
+        <li class="box" tabindex="0"><b>model</b>State regression<span class="pop">For each state, count… negative binomial regression… without Virginia and Texas.</span></li>
+      </ul></div>
+      <div class="ph"><h3>Refine</h3><ul>
+        <li class="box" tabindex="0"><b>page 3</b>Backlash next door<span class="pop">Build page 3, "Backlash next door," from these results…</span></li>
+        <li class="box" tabindex="0"><b>explain</b>This page<span class="pop">Add a fourth page, "How Claude built this site"…</span></li>
+        <li class="box" tabindex="0"><b>check</b>Numbers and layout<span class="pop">Check every number in the text… Don't fix anything until I've seen the list.</span></li>
+        <li class="box" tabindex="0"><b>match</b>Align with the model atlas<span class="pop">There are still significant differences between what I was supposed to make and what I currently have…</span></li>
+        <li class="box" tabindex="0"><b>publish</b>Final version<span class="pop">Publish the final version of the site as an artifact… make all final changes to How Claude built this site page.</span></li>
+      </ul></div>
+    </div>
+    <p class="loop">↺ Each change was checked in the browser, published to the same artifact link, and reviewed by the editor, whose next prompt often reacted to what they saw. In all, 31 prompts.</p>
+  </section>
+
+  <section id="h-weekly" aria-labelledby="t9">
+    <span class="opt">Optional</span>
+    <h2 id="t9">9. Keeping the data updated: a weekly scheduled task</h2>
+    <p>Both trackers change every week. A scheduled task in the Claude desktop app could pull the new data, rerun the scripts, rebuild the pages and report what changed, while the artifact keeps the same link. <b>This site does not have one set up yet</b>; the steps below are what it would take.</p>
+    <dl class="steps">
+      <div><dt>Write the prompt so it stands on its own</dt><dd>Each run starts fresh, so name every source, file and step: export the FracTracker tab to <code>dc.csv</code>; replace <code>policies.csv</code> with a new export from datacenterpolicy.com; run the scripts in order; republish <code>site/</code> to the same artifact; write a short report of new sites, proposals and restrictions.</dd></div>
+      <div><dt>The scripts to run, in order</dt><dd><pre>python scripts/build_operating_data.py
+python scripts/build_policy_data.py
+python scripts/build_chart_csvs.py
+python scripts/analyze_distance_hubs.py
+python scripts/analyze_proposal_timing.py
+python scripts/analyze_state_model.py
+python scripts/analyze_backlash_extra.py
+python scripts/build_backlash_page.py</pre></dd></div>
+      <div><dt>Review the update</dt><dd>Page 3's text is generated from the analysis files and the build stops if a sentence no longer fits the data (for example, if Kansas gains an operating site), so a person reviews those changes before anything is published.</dd></div>
+    </dl>
+  </section>
+
+  <nav class="pagenav" aria-label="Pages"><button type="button" class="pn-prev" data-go="operating">← Back to the start: Operating data centers</button></nav>
+
+  <footer>
+    <p>Data sources: FracTracker Alliance (2026), accessed via fractracker.org/data-centers; The Data Center Policy Database (Bridges et al., 2026, doi.org/10.17613/PVSTG-4A775); U.S. Census Bureau 2024 Gazetteer files; us-atlas. Built with Claude.</p>
+    <p>Last updated: <time datetime="2026-11-26">November 26, 2026</time>; Last data refresh on November 26, 2026 [FracTracker Alliance: most recent record October 27, 2026; Data Center Policy Database: export dated November 17, 2026].</p>
+  </footer>
+</div>
+<script>
+  document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => { try { window.parent.postMessage({ atlasView: b.dataset.go }, "*"); } catch (e) {} }));
+</script>
+</body>
+</html>

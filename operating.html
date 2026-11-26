@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operating Data Centers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Atlas design tokens (shared by all four pages). Size classes use one blue ramp; pushback is orange. */
+  :root {
+    color-scheme: light;
+    --bg: #f4f5f2; --surface: #ffffff; --ink: #1d2421; --muted: #5d6762; --line: #d9ddd8; --land: #e4e7e2; --stateline: #ffffff;
+    --link: #0b5c99; --focus: #1d2421; --shadow: 0 6px 24px rgba(0,0,0,.12);
+    --s0: #9aa3a0; --s1: #9cc5ee; --s2: #5a9fe0; --s3: #2f78c6; --s4: #1b4f9c; --s5: #4b2a8c;
+    --pushfill: #ff7a00; --dotline: #ffffff; --hl: #1d2421;
+    --f-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --f-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #141917; --surface: #1c2220; --ink: #e7ebe7; --muted: #9aa49f; --line: #2f3734; --land: #29302d; --stateline: #141917;
+      --link: #8cc4f5; --focus: #e7ebe7; --shadow: 0 6px 24px rgba(0,0,0,.5);
+      --s0: #6d7672; --s1: #2f5f8f; --s2: #3f86cc; --s3: #62a7ec; --s4: #9cc9f7; --s5: #c9a8ff;
+      --pushfill: #ff9a2e; --dotline: #141917; --hl: #e7ebe7;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #141917; --surface: #1c2220; --ink: #e7ebe7; --muted: #9aa49f; --line: #2f3734; --land: #29302d; --stateline: #141917;
+    --link: #8cc4f5; --focus: #e7ebe7; --shadow: 0 6px 24px rgba(0,0,0,.5);
+    --s0: #6d7672; --s1: #2f5f8f; --s2: #3f86cc; --s3: #62a7ec; --s4: #9cc9f7; --s5: #c9a8ff;
+    --pushfill: #ff9a2e; --dotline: #141917; --hl: #e7ebe7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--f-body); }
+  a { color: var(--link); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding-block: 26px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 22px; }
+  .wrap { grid-template-columns: minmax(0, 1fr); } .wrap > * { min-width: 0; }   /* wide tables and charts scroll in their own boxes, never the page */
+  .eyebrow { font: 500 12px/1.4 var(--f-data); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+  .eyebrow a { color: inherit; }
+  h1 { font-size: clamp(28px, 4.2vw, 40px); line-height: 1.08; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 10px; text-wrap: balance; }
+  h2 { font-size: 19px; line-height: 1.25; margin: 0 0 4px; text-wrap: balance; }
+  .lede { margin: 0; color: var(--muted); max-width: 70ch; font-size: 16px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px 34px; margin-top: 14px; }
+  .stat .v { font: 500 26px/1.1 var(--f-data); color: var(--ink); }
+  .stat .l { font-size: 12.5px; color: var(--muted); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  .search { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .search input { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; width: min(260px, 60vw); }
+  .check { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; cursor: pointer; }
+  .check input { width: 16px; height: 16px; accent-color: var(--ink); margin: 0; }
+  input:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: stretch; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  .map-card { position: relative; overflow: hidden; }
+  #map { display: block; width: 100%; height: auto; touch-action: none; cursor: grab; }
+  #map.dragging { cursor: grabbing; }
+  .landp { fill: var(--land); }
+  .states { fill: none; stroke: var(--stateline); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .dot { stroke: var(--dotline); fill-opacity: .9; }
+  .dot.u { fill: var(--s0); } .dot.c1 { fill: var(--s1); } .dot.c2 { fill: var(--s2); } .dot.c3 { fill: var(--s3); } .dot.c4 { fill: var(--s4); } .dot.c5 { fill: var(--s5); }
+  .dot.pb { fill: var(--pushfill); fill-opacity: 1; }
+  .dot.unc { stroke: var(--ink); }
+  .dot.hl { stroke: var(--hl); fill-opacity: 1; }
+  .ring { fill: none; stroke: var(--hl); pointer-events: none; }
+  .zoom { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
+  .zoom button { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 600 17px/1 var(--f-body); cursor: pointer; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .legend svg { overflow: visible; }
+  .srcline { font-size: 12.5px; color: var(--muted); margin: 0; padding: 0 14px 12px; }
+
+  .info { display: flex; flex-direction: column; min-height: 0; max-height: 640px; }
+  .info-head { padding: 14px 16px 8px; border-bottom: 1px solid var(--line); }
+  .info-head h2 { font-size: 17px; }
+  .info-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+  .info-body { overflow-y: auto; padding: 6px 8px 10px; flex: 1 1 auto; min-height: 0; }
+  .item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 9px 8px; cursor: pointer; color: var(--ink); font: inherit; }
+  .item:hover, .item:focus-visible { background: var(--bg); }
+  .item b { display: block; font-size: 14px; }
+  .item .meta { font: 12px/1.4 var(--f-data); color: var(--muted); }
+  .item .pbdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--pushfill); margin-right: 5px; vertical-align: 1px; }
+  .back { background: none; border: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 13px; padding: 0; margin-bottom: 6px; text-align: left; }
+  .detail { padding: 4px 8px; font-size: 14px; }
+  .detail h3 { font-size: 17px; margin: 0 0 2px; }
+  .detail .loc { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .detail dl { display: grid; grid-template-columns: 108px 1fr; gap: 4px 10px; margin: 0 0 8px; font-size: 13.5px; }
+  .detail dt { color: var(--muted); } .detail dd { margin: 0; overflow-wrap: anywhere; }
+  .detail h4 { font: 600 11.5px/1.4 var(--f-data); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
+  .detail p { margin: 0 0 6px; font-size: 13.5px; }
+  .detail ul, .detail ol { margin: 0; padding-left: 18px; font-size: 13.5px; }
+  .detail li { margin-bottom: 3px; overflow-wrap: anywhere; }
+  .tag { display: inline-block; font: 600 11px/1 var(--f-data); letter-spacing: .04em; padding: 4px 7px; border-radius: 4px; margin: 0 4px 6px 0; }
+  .tag.pb { background: var(--pushfill); color: #1d2421; }
+  .tag.np { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+  .tag.unc { background: transparent; color: var(--ink); border: 1px dashed var(--ink); }
+  .empty { color: var(--muted); font-size: 13.5px; padding: 10px 8px; margin: 0; }
+
+  .tbl { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; }
+  th:first-child, td:first-child { text-align: left; }
+  td.txt, th.txt { text-align: left; }
+  thead th { font: 600 11.5px/1.3 var(--f-data); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); vertical-align: bottom; white-space: nowrap; }
+  .sortbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+  .sortbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  th[aria-sort="descending"] .sortbtn::after { content: "▼"; font-size: 9px; }
+  th[aria-sort="ascending"] .sortbtn::after { content: "▲"; font-size: 9px; }
+  .q { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--muted); font-size: 10px; cursor: help; margin-left: 4px; position: relative; vertical-align: 1px; }
+  .q:focus-visible { outline: 2px solid var(--focus); }
+  .q .pop { display: none; position: absolute; top: 20px; right: -8px; z-index: 5; width: 240px; padding: 8px 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font: 400 12.5px/1.45 var(--f-body); letter-spacing: 0; text-transform: none; text-align: left; white-space: normal; }
+  .q:hover .pop, .q:focus .pop { display: block; }
+  tbody tr:hover > * { background: var(--bg); }
+  td.zero { color: var(--muted); }
+  .tblnote { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); max-width: 92ch; line-height: 1.5; }
+  .section { padding: 16px 16px 12px; }
+
+  .tip { position: fixed; z-index: 20; pointer-events: none; max-width: 260px; padding: 7px 10px; background: var(--ink); color: var(--bg); border-radius: 6px; font-size: 12.5px; line-height: 1.35; opacity: 0; transition: opacity .08s; }
+  .tip.show { opacity: 1; }
+  .tip b { display: block; font-size: 13px; }
+
+  .pagenav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .pn-prev { color: var(--link); background: none; border: 0; cursor: pointer; padding: 0; font: inherit; font-size: 14px; }
+  .pn-next { display: grid; gap: 3px; min-width: min(100%, 380px); max-width: 460px; margin-left: auto; padding: 16px 20px; border-radius: 12px; background: var(--ink); color: var(--surface); text-align: left; border: 0; cursor: pointer; font: inherit; }
+  .pn-next .k { font: 500 11.5px/1.3 var(--f-data); letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+  .pn-next .t { font-size: 19px; font-weight: 800; }
+  .pn-next .d { font-size: 13.5px; opacity: .85; }
+  footer { border-top: 4px solid var(--ink); padding-top: 16px; display: grid; gap: 8px; font-size: 12.5px; color: var(--muted); }
+  footer p { margin: 0; max-width: 100ch; }
+  details.all { font-size: 13.5px; margin-top: 10px; }
+  details.all summary { cursor: pointer; font-weight: 600; }
+  .alltbl { max-height: 420px; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .alltbl td button { background: none; border: 0; padding: 0; color: var(--link); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
+  .alltbl td, .alltbl th { text-align: left; white-space: normal; }
+  .lbl-short { display: none; }
+  .opsm { display: none; }
+
+  @media (max-width: 900px) {
+    .stage { grid-template-columns: minmax(0, 1fr); }
+    .info { max-height: 460px; }
+  }
+  @media (max-width: 600px) {
+    .zoom { position: static; flex-direction: row; justify-content: flex-end; padding: 8px 8px 0; }
+    .pn-next { min-width: 0; max-width: none; margin-left: 0; width: 100%; }
+    .pagenav { flex-direction: column-reverse; align-items: stretch; }
+    .lbl-long { display: none; } .lbl-short { display: inline; }
+    #state-table { font-size: 12.5px; }
+    #state-table th, #state-table td { padding: 6px 3px; }
+    #state-table .q { width: 13px; height: 13px; margin-left: 2px; font-size: 9px; }
+    #state-table thead th { letter-spacing: .02em; }
+    /* on phones the top operator moves under the state name */
+    #state-table td.op, #state-table th[data-key="top"], #state-table tfoot td:last-child { display: none; }
+    .opsm { display: block; font-size: 11.5px; color: var(--muted); }
+    .q .pop { right: auto; left: -120px; width: 200px; }
+    #site-table thead { display: none; }
+    #site-table, #site-table tbody, #site-table tr, #site-table td { display: block; width: 100%; }
+    #site-table tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+    #site-table td { border: 0; padding: 2px 10px; }
+    #site-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Operating facilities · Source: <a href="https://www.fractracker.org/data-centers/" target="_blank" rel="noopener noreferrer">FracTracker Alliance</a></p>
+    <h1>Where operating data centers are located</h1>
+    <p class="lede">Each dot is an operating data center tracked by FracTracker. Orange dots are sites where FracTracker reports community pushback; blue dots have none reported. Bigger, darker dots are larger facilities, and a dashed outline means the exact location is less certain. Use the buttons, Ctrl + scroll or a drag to zoom into clusters, and click a dot for its details.</p>
+    <div class="stats" id="stats"></div>
+  </header>
+
+  <div class="controls">
+    <label class="search" for="q">Search <input id="q" type="search" placeholder="Name, operator, city" autocomplete="off"></label>
+    <label class="check"><input type="checkbox" id="pbonly"> Only sites with community pushback</label>
+  </div>
+
+  <div class="stage">
+    <div class="card map-card">
+      <svg id="map" viewBox="0 0 975 610" role="img" aria-labelledby="map-desc"><desc id="map-desc">Map of operating data centers. Dot size and shade show size class; orange marks community pushback; a dashed outline marks a less certain location. The list beside the map and the tables below give the same information.</desc></svg>
+      <div class="zoom" aria-label="Map zoom">
+        <button type="button" id="zin" aria-label="Zoom in" title="Zoom in">+</button>
+        <button type="button" id="zout" aria-label="Zoom out" title="Zoom out">&minus;</button>
+        <button type="button" id="zreset" aria-label="Reset zoom" title="Reset zoom">&#8634;</button>
+      </div>
+      <div class="legend" id="legend"></div>
+      <p class="srcline">Source: <a href="https://www.fractracker.org/data-centers/" target="_blank" rel="noopener noreferrer">FracTracker Alliance, Data Centers Identified by FracTracker Alliance</a></p>
+    </div>
+    <aside class="card info" aria-live="polite" aria-label="Facility list and details">
+      <div class="info-head" id="info-head"></div>
+      <div class="info-body" id="info-body"></div>
+    </aside>
+  </div>
+
+  <section class="card section" aria-labelledby="st-title">
+    <h2 id="st-title">By state</h2>
+    <div class="tbl"><table id="state-table"><thead><tr id="state-head"></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+    <p class="srcline" style="padding:8px 0 0">Source: <a href="https://www.fractracker.org/data-centers/" target="_blank" rel="noopener noreferrer">FracTracker Alliance, Data Centers Identified by FracTracker Alliance</a></p>
+    <p class="tblnote" id="state-note"></p>
+    <details class="all">
+      <summary>Show all operating sites as a table</summary>
+      <div class="alltbl"><table id="site-table"><thead><tr><th>Facility</th><th>City</th><th>State</th><th>Operator</th><th>Size class</th><th>MW</th><th>Pushback</th><th>Location confidence</th></tr></thead><tbody></tbody></table></div>
+    </details>
+  </section>
+
+  <nav class="pagenav" aria-label="Pages">
+    <button type="button" class="pn-prev" data-go="backlash">← Previous: Backlash next door</button>
+    <button type="button" class="pn-next" data-go="restrictions"><span class="k">Next · 2 of 3</span><span class="t">Local restrictions →</span><span class="d">Where communities are saying no: local moratoria, bans and zoning rules.</span></button>
+  </nav>
+
+  <footer>
+    <p id="mapnotes"></p>
+    <p>Data source: <a href="https://www.fractracker.org/data-centers/" target="_blank" rel="noopener noreferrer">FracTracker Alliance, Data Centers Identified by FracTracker Alliance</a>. Data provided by FracTracker Alliance (2026), accessed via https://www.fractracker.org/data-centers/. FracTracker provides the data as is and notes that its list of existing data centers is still being filled in, so this map undercounts operating facilities.</p>
+    <p id="dates"></p>
+  </footer>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script src="data/operating.js"></script>
+<script src="data/counties-10m.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  const W = 975, H = 610;
+  const REFRESHED = "2026-11-26";          // the day the source files were pulled for this build
+  const SIZES = [
+    { key: "Mega campus (>1,000 MW)", label: "Mega campus (1,000+ MW)", r: 13, cls: "c5", rank: 5 },
+    { key: "Hyperscale (100-999 MW)", label: "Hyperscale (100–999 MW)", r: 9.5, cls: "c4", rank: 4 },
+    { key: "Large (51-99 MW)", label: "Large (51–99 MW)", r: 7, cls: "c3", rank: 3 },
+    { key: "Medium (11-50 MW)", label: "Medium (11–50 MW)", r: 5.2, cls: "c2", rank: 2 },
+    { key: "Small (0-10 MW)", label: "Small (up to 10 MW)", r: 3.8, cls: "c1", rank: 1 },
+    { key: "Unknown", label: "Size not reported", r: 3, cls: "u", rank: 0 },
+  ];
+  const sizeOf = new Map(SIZES.map(s => [s.key, s]));
+  // Operator home pages for the "top operator" column, only where the address could be confirmed.
+  const OPERATOR_URL = {
+    "Amazon": "https://aws.amazon.com/", "Microsoft": "https://www.microsoft.com/", "Google": "https://datacenters.google/",
+    "Meta": "https://about.meta.com/", "QTS Data Centers": "https://qtsdatacenters.com/", "Equinix": "https://www.equinix.com/",
+    "Lumen": "https://www.lumen.com/", "Digital Realty": "https://www.digitalrealty.com/", "CyrusOne": "https://www.cyrusone.com/",
+    "DataBank": "https://www.databank.com/", "EdgeConnex": "https://www.edgeconnex.com/", "CoreSite": "https://www.coresite.com/",
+    "Switch": "https://www.switch.com/", "Windstream": "https://www.windstream.com/", "Flexential": "https://www.flexential.com/",
+    "Aligned Data Centers": "https://aligneddc.com/", "DataVerge": "https://dataverge.com/", "Far North Digital, LLC": "https://www.fn-digital.com/",
+  };
+
+  const raw = window.OPERATING_SITES || [];
+  const sites = raw.map((d, i) => Object.assign({}, d, {
+    id: i, size: sizeOf.get(d.sizerank) || SIZES[5], pushback: d.community_pushback === "Yes",
+    uncertain: d.location_confidence !== "High", key: d.lat + "," + d.lon,
+    op: d.operator_name || "", sortMW: d.mw_value != null ? d.mw_value : (d.mw_lo || 0),
+  }));
+  const byKey = d3.group(sites, d => d.key);
+  const fmt = d3.format(",");
+  const el = (t, c, txt) => { const n = document.createElement(t); if (c) n.className = c; if (txt != null) n.textContent = txt; return n; };
+  const safeUrl = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } };
+  const go = v => { try { window.parent.postMessage({ atlasView: v }, "*"); } catch (e) {} };
+  document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.go)));
+  const longDate = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  const mdyToIso = s => { const [m, d, y] = s.split("/"); return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`; };
+
+  // ---------- header numbers ----------
+  const stateSet = new Set(sites.map(d => d.state));
+  const big = sites.filter(d => d.size.rank >= 4).length;
+  const opCounts = d3.rollups(sites.filter(d => d.op), v => v.length, d => d.op).sort((a, b) => b[1] - a[1]);
+  [[fmt(sites.length), "operating data centers"], [stateSet.size, "states"], [big, "hyperscale or mega campuses"],
+   [opCounts[0][0], `top operator (${opCounts[0][1]} sites)`]].forEach(([v, l]) => {
+    const s = el("div", "stat"); s.append(el("div", "v", String(v)), el("div", "l", l)); document.getElementById("stats").append(s);
+  });
+
+  // ---------- legend ----------
+  (function () {
+    const lg = document.getElementById("legend"), NS = "http://www.w3.org/2000/svg";
+    const dot = (r, cls, dash) => { const s = document.createElementNS(NS, "svg"); const d = Math.max(2 * r + 4, 12); s.setAttribute("width", d); s.setAttribute("height", d); s.setAttribute("aria-hidden", "true");
+      const c = document.createElementNS(NS, "circle"); c.setAttribute("cx", d / 2); c.setAttribute("cy", d / 2); c.setAttribute("r", r); c.setAttribute("class", "dot " + cls); c.setAttribute("stroke-width", dash ? 1.4 : 1); if (dash) c.setAttribute("stroke-dasharray", "2.5 2"); s.append(c); return s; };
+    const item = (svgEl, txt) => { const s = el("span"); s.append(svgEl, txt); lg.append(s); };
+    item(dot(5, "pb"), "Community pushback reported");
+    item(dot(5, "c3"), "No pushback reported");
+    SIZES.forEach(s => item(dot(s.r, s.cls), s.label));
+    item(dot(5, "c2 unc", true), "Approximate location (medium or low confidence)");
+  })();
+
+  // ---------- map ----------
+  const svg = d3.select("#map"), root = svg.append("g"), landG = root.append("g"), dotsG = root.append("g");
+  const ring = root.append("circle").attr("class", "ring").style("display", "none");
+  let k = 1, drawn = [], selected = null, mode = { kind: "top" };
+  const filtered = () => document.getElementById("pbonly").checked ? sites.filter(d => d.pushback) : sites;
+
+  if (window.US_ATLAS) {
+    const us = window.US_ATLAS, nation = topojson.feature(us, us.objects.nation);
+    const proj = d3.geoAlbersUsa().fitExtent([[10, 10], [W - 50, H - 10]], nation);
+    const path = d3.geoPath(proj);
+    landG.append("path").attr("class", "landp").attr("d", path(nation));
+    landG.append("path").attr("class", "states").attr("d", path(topojson.mesh(us, us.objects.states, (a, b) => a !== b)));
+    sites.forEach(d => { const p = proj([d.lon, d.lat]); if (p) { d.x = p[0]; d.y = p[1]; } });
+  } else {
+    svg.attr("hidden", true);
+    document.getElementById("legend").before(el("p", "empty", "The map outlines could not load; the list and tables still work."));
+  }
+  function drawDots() {
+    drawn = filtered().filter(d => d.x != null).sort((a, b) => (a.pushback - b.pushback) || (b.size.r - a.size.r));
+    dotsG.selectAll("circle").data(drawn, d => d.id).join("circle")
+      .attr("class", d => `dot ${d.pushback ? "pb" : d.size.cls}${d.uncertain ? " unc" : ""}`)
+      .attr("cx", d => d.x).attr("cy", d => d.y);
+    restyle();
+  }
+  function restyle() {
+    dotsG.selectAll("circle").attr("r", d => d.size.r / k).attr("stroke-width", d => (d.uncertain ? 1.5 : 0.8) / k)
+      .attr("stroke-dasharray", d => d.uncertain ? `${2.5 / k} ${2 / k}` : null);
+    if (selected && selected.x != null) ring.style("display", null).attr("cx", selected.x).attr("cy", selected.y).attr("r", (selected.size.r + 4) / k).attr("stroke-width", 2 / k);
+  }
+  const zoom = d3.zoom().scaleExtent([1, 40]).translateExtent([[0, 0], [W, H]])
+    .filter(e => (e.type === "wheel" ? (e.ctrlKey || e.metaKey) : (!e.ctrlKey || e.type === "touchstart")) && !e.button)
+    .on("start", e => { if (e.sourceEvent && e.sourceEvent.type === "mousedown") svg.classed("dragging", true); hideTip(); })
+    .on("zoom", e => { k = e.transform.k; root.attr("transform", e.transform); restyle(); })
+    .on("end", () => svg.classed("dragging", false));
+  svg.call(zoom).on("dblclick.zoom", null);
+  document.getElementById("zin").onclick = () => svg.transition().duration(300).call(zoom.scaleBy, 1.8);
+  document.getElementById("zout").onclick = () => svg.transition().duration(300).call(zoom.scaleBy, 1 / 1.8);
+  document.getElementById("zreset").onclick = () => svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity);
+
+  const tip = document.getElementById("tip");
+  function nearest(e) {   // a dot under the pointer wins; otherwise the nearest within 14 px
+    const [mx, my] = d3.zoomTransform(svg.node()).invert(d3.pointer(e, svg.node()));
+    let over = null, near = null, nd = Infinity;
+    for (let i = drawn.length - 1; i >= 0; i--) { const d = drawn[i]; const dist = Math.hypot(d.x - mx, d.y - my) * k; if (!over && dist <= d.size.r + 1.5) over = d; if (dist < nd) { nd = dist; near = d; } }
+    return over || (nd <= 14 ? near : null);
+  }
+  function showTip(d, e) {
+    tip.replaceChildren(el("b", null, d.facility_name), document.createTextNode([d.op || "Operator not listed", [d.city, d.state].filter(Boolean).join(", ")].join(" · ")),
+      el("br"), document.createTextNode([d.size.label, d.mw ? d.mw + " MW" : null, d.pushback ? "Community pushback reported" : null].filter(Boolean).join(" · ")));
+    const n = byKey.get(d.key).length; if (n > 1) tip.append(el("br"), document.createTextNode(`+${n - 1} more at this exact spot`));
+    tip.classList.add("show"); moveTip(e);
+  }
+  function moveTip(e) { const r = tip.getBoundingClientRect(); let x = e.clientX + 14, y = e.clientY + 14; if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14; if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14; tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px"; }
+  function hideTip() { tip.classList.remove("show"); }
+  const highlight = d => dotsG.selectAll("circle").classed("hl", c => !!d && c.key === d.key);
+  svg.on("pointermove", e => { if (e.buttons) return; const d = nearest(e); if (d) { highlight(d); showTip(d, e); svg.style("cursor", "pointer"); } else { highlight(selected); hideTip(); svg.style("cursor", null); } })
+     .on("pointerleave", () => { highlight(selected); hideTip(); })
+     .on("click", e => { if (e.defaultPrevented) return; const d = nearest(e); if (d) select(d, false); });
+
+  // ---------- info box: largest sites / search results / one site's details ----------
+  const head = document.getElementById("info-head"), body = document.getElementById("info-body");
+  const meta = d => [d.op || "Operator not listed", [d.city, d.state].filter(Boolean).join(", "), d.mw ? d.mw + " MW" : null].filter(Boolean).join(" · ");
+  const bySize = (a, b) => (b.size.rank - a.size.rank) || (b.sortMW - a.sortMW);
+  function listItems(arr) {
+    body.replaceChildren();
+    if (!arr.length) { body.append(el("p", "empty", "No sites match.")); return; }
+    arr.forEach(d => {
+      const b = el("button", "item"); b.type = "button";
+      const t = el("b"); if (d.pushback) { const p = el("span", "pbdot"); p.setAttribute("aria-hidden", "true"); t.append(p); } t.append(d.facility_name || "(unnamed)");
+      b.append(t, el("span", "meta", meta(d)));
+      b.addEventListener("click", () => select(d, true));
+      b.addEventListener("mouseenter", () => highlight(d)); b.addEventListener("mouseleave", () => highlight(selected));
+      b.addEventListener("focus", () => highlight(d)); b.addEventListener("blur", () => highlight(selected));
+      body.append(b);
+    });
+  }
+  function renderInfo() {
+    const pool = filtered();
+    head.replaceChildren();
+    if (mode.kind === "search") {
+      const q = mode.q.toLowerCase();
+      const hits = pool.filter(d => [d.facility_name, d.op, d.city, d.state, d.county].some(v => (v || "").toLowerCase().includes(q))).sort(bySize);
+      head.append(el("h2", null, `${fmt(hits.length)} result${hits.length === 1 ? "" : "s"} for “${mode.q}”`));
+      const clear = el("button", "back", "Clear search"); clear.type = "button";
+      clear.onclick = () => { document.getElementById("q").value = ""; mode = { kind: "top" }; renderInfo(); };
+      head.append(clear);
+      listItems(hits);
+      return;
+    }
+    const top = pool.slice().sort(bySize).slice(0, 25);
+    head.append(el("h2", null, "Largest facilities shown"), el("p", null, `Top ${top.length} of ${fmt(pool.length)} by size. Click one, or a dot on the map.`));
+    listItems(top);
+  }
+  function select(d, zoomTo) {
+    selected = d; restyle(); highlight(d);
+    if (zoomTo && d.x != null) svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity.translate(W / 2, H / 2).scale(Math.max(k, 6)).translate(-d.x, -d.y));
+    head.replaceChildren();
+    const back = el("button", "back", mode.kind === "search" ? "← Back to results" : "← Back to largest facilities"); back.type = "button";
+    back.onclick = () => { selected = null; ring.style("display", "none"); highlight(null); renderInfo(); };
+    head.append(back);
+    body.replaceChildren();
+    const box = el("div", "detail");
+    box.append(el("h3", null, d.facility_name || "(unnamed)"),
+      el("p", "loc", [d.address, d.city, d.county ? d.county + " County" : null, d.state, d.zip].filter(Boolean).join(", ")));
+    box.append(el("span", "tag " + (d.pushback ? "pb" : "np"), d.pushback ? "Community pushback reported" : "No pushback reported"));
+    if (d.uncertain) box.append(el("span", "tag unc", `Location confidence: ${d.location_confidence || "not given"}`));
+    const dl = el("dl");
+    [["Operator", d.op], ["Tenant", d.tenant], ["Purpose", d.purpose], ["Size class", d.size.label], ["Power", d.mw ? d.mw + " MW" : null],
+     ["Building", d.facility_size_sqft ? d.facility_size_sqft + " sq ft" : null], ["Property", d.property_size_acres ? d.property_size_acres + " acres" : null],
+     ["Project cost", d.project_cost], ["Power source", d.power_source], ["Cooling", [d.cooling_source, d.cooling_type].filter(Boolean).join(", ")],
+     ["Record updated", d.date_updated]].forEach(([a, b]) => { if (b) dl.append(el("dt", null, a), el("dd", null, b)); });
+    box.append(dl);
+    const stack = byKey.get(d.key).filter(s => s !== d);
+    if (stack.length) {
+      box.append(el("h4", null, `Also at this spot (${stack.length})`));
+      const ul = el("ul"); stack.forEach(s => { const li = el("li"); const b = el("button", "back", s.facility_name); b.type = "button"; b.onclick = () => select(s, false); li.append(b); ul.append(li); }); box.append(ul);
+    }
+    if (d.pushback || (d.community_links || []).length || d.advocacy_information || d.resistance_status) {
+      box.append(el("h4", null, "Community pushback"));
+      if (d.resistance_status) box.append(el("p", null, "Resistance status: " + d.resistance_status));
+      if (d.advocacy_information) box.append(el("p", null, d.advocacy_information));
+      const links = (d.community_links || []).map(safeUrl).filter(Boolean);
+      if (links.length) { const ul = el("ul"); links.forEach(u => { const li = el("li"); const a = el("a", null, new URL(u).hostname.replace(/^www\./, "") + new URL(u).pathname.replace(/\/$/, "").slice(0, 40)); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; li.append(a); ul.append(li); }); box.append(ul); }
+      else if (d.pushback) box.append(el("p", "empty", "FracTracker reports pushback here but lists no community group or petition link."));
+    }
+    if (d.other_info) box.append(el("h4", null, "Notes"), el("p", null, d.other_info));
+    box.append(el("h4", null, "Sources"));
+    const src = (d.sources || []).map(safeUrl).filter(Boolean);
+    if (src.length) { const ol = el("ol"); src.forEach(u => { const li = el("li"); const a = el("a", null, new URL(u).hostname.replace(/^www\./, "")); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = u; li.append(a); ol.append(li); }); box.append(ol); }
+    else box.append(el("p", "empty", "No source links in the FracTracker record."));
+    body.append(box); body.scrollTop = 0;
+    if (window.matchMedia("(max-width: 900px)").matches) document.querySelector(".info").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  const qbox = document.getElementById("q");
+  qbox.addEventListener("keydown", e => { if (e.key === "Enter") { const v = qbox.value.trim(); mode = v ? { kind: "search", q: v } : { kind: "top" }; selected = null; ring.style("display", "none"); highlight(null); renderInfo(); } });
+  qbox.addEventListener("search", () => { if (!qbox.value.trim()) { mode = { kind: "top" }; renderInfo(); } });
+  document.getElementById("pbonly").addEventListener("change", () => { selected = null; ring.style("display", "none"); drawDots(); renderInfo(); });
+  drawDots(); renderInfo();
+
+  // ---------- state table ----------
+  const COLS = [
+    { key: "state", label: "State", short: "State", txt: true },
+    { key: "n", label: "Facilities", short: "Sites", help: "Operating data centers FracTracker lists in the state." },
+    { key: "big", label: "Hyperscale or mega", short: "Big", help: "Sites FracTracker classes as Hyperscale (100–999 MW) or Mega campus (1,000+ MW)." },
+    { key: "mwSites", label: "With reported MW", short: "w/ MW", help: "Sites whose record gives a single capacity figure. Ranges and blanks don't count." },
+    { key: "mw", label: "Reported MW", short: "MW", help: "The capacity of just those sites, added up. It is a minimum, since most sites report no figure." },
+    { key: "top", label: "Top operator", short: "Top operator", txt: true, help: "The operator with the most listed sites in the state, with its count. Blank when no operator has more than one site." },
+  ];
+  const ABBR = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
+  const rows = d3.rollups(sites, v => {
+    const ops = d3.rollups(v.filter(d => d.op), x => x.length, d => d.op).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const lead = ops.length && (ops[0][1] > 1 || v.length === 1) ? ops[0] : null;
+    return { n: v.length, big: v.filter(d => d.size.rank >= 4).length, mwSites: v.filter(d => d.mw_kind === "single").length,
+      mw: d3.sum(v, d => d.mw_kind === "single" ? d.mw_value : 0), top: lead ? lead[0] : "", topN: lead ? lead[1] : 0 };
+  }, d => d.state).map(([abbr, s]) => Object.assign({ state: ABBR[abbr] || abbr, abbr }, s));
+  let sort = { key: "n", dir: "descending" };
+  (function () {
+    const tr = document.getElementById("state-head");
+    COLS.forEach(c => {
+      const th = el("th", c.txt ? "txt" : null); th.scope = "col"; th.dataset.key = c.key;
+      const b = el("button", "sortbtn"); b.type = "button";
+      b.append(el("span", "lbl-long", c.label)); const s = el("span", "lbl-short", c.short); s.setAttribute("aria-hidden", "true"); b.append(s);
+      b.onclick = () => { sort = sort.key === c.key ? { key: c.key, dir: sort.dir === "descending" ? "ascending" : "descending" } : { key: c.key, dir: c.txt ? "ascending" : "descending" }; drawTable(); };
+      th.append(b);
+      if (c.help) { const q = el("span", "q", "?"); q.tabIndex = 0; q.setAttribute("role", "note"); q.setAttribute("aria-label", c.label + ": " + c.help); q.append(el("span", "pop", c.help)); th.append(q); }
+      tr.append(th);
+    });
+  })();
+  function drawTable() {
+    const { key, dir } = sort, sg = dir === "ascending" ? 1 : -1;
+    rows.sort((a, b) => sg * (typeof a[key] === "string" ? a[key].localeCompare(b[key]) : a[key] - b[key]) || a.state.localeCompare(b.state));
+    document.querySelectorAll("#state-head th").forEach(th => th.setAttribute("aria-sort", th.dataset.key === key ? dir : "none"));
+    const tb = document.querySelector("#state-table tbody"); tb.replaceChildren();
+    rows.forEach(r => {
+      const tr = el("tr");
+      const th = el("th", "txt"); th.scope = "row"; th.style.fontWeight = 400; th.append(el("span", "lbl-long", r.state)); const ab = el("span", "lbl-short", r.abbr); ab.setAttribute("aria-hidden", "true"); th.append(ab);
+      if (r.top) { const o = el("span", "opsm", `${r.top} (${r.topN})`); o.setAttribute("aria-hidden", "true"); th.append(o); }
+      tr.append(th);
+      tr.append(el("td", null, fmt(r.n)), el("td", r.big ? null : "zero", String(r.big)), el("td", r.mwSites ? null : "zero", String(r.mwSites)),
+        el("td", r.mw ? null : "zero", r.mw ? fmt(Math.round(r.mw)) : "–"));
+      const td = el("td", "txt op");
+      if (r.top) { const u = OPERATOR_URL[r.top]; if (u) { const a = el("a", null, r.top); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; td.append(a); } else td.append(r.top); td.append(` (${r.topN})`); }
+      else td.append("–");
+      tr.append(td); tb.append(tr);
+    });
+    const tf = document.querySelector("#state-table tfoot"); tf.replaceChildren();
+    const fr = el("tr"); const f0 = el("th", "txt"); f0.scope = "row"; f0.append(el("span", "lbl-long", `All ${rows.length} states`)); const fs = el("span", "lbl-short", "All"); fs.setAttribute("aria-hidden", "true"); f0.append(fs); fr.append(f0);
+    fr.append(el("td", null, fmt(d3.sum(rows, r => r.n))), el("td", null, String(d3.sum(rows, r => r.big))), el("td", null, String(d3.sum(rows, r => r.mwSites))),
+      el("td", null, fmt(Math.round(d3.sum(rows, r => r.mw)))), el("td", "txt", `${opCounts[0][0]} (${opCounts[0][1]})`));
+    fr.querySelectorAll("th, td").forEach(c => { c.style.fontWeight = 600; c.style.borderTop = "2px solid var(--line)"; });
+    tf.append(fr);
+  }
+  drawTable();
+  const va = rows.find(r => r.abbr === "VA");
+  const nRange = sites.filter(d => d.mw_kind === "range").length, nNone = sites.filter(d => d.mw_kind === "none").length;
+  document.getElementById("state-note").textContent =
+    `With reported MW counts the facilities in each state that have a single capacity figure in FracTracker's data, and Reported MW adds up the capacity of just those facilities. ` +
+    `Sites listed only as a range such as "150–400" (${nRange}) or with no capacity at all (${nNone}) are left out, so Reported MW is a minimum. ` +
+    `For example, Virginia has ${va.n} operating data centers, but only ${va.mwSites} have a reported capacity, and those ${va.mwSites} total ${fmt(Math.round(va.mw))} MW. ` +
+    `Operator names link to the operator's own site where one could be confirmed.`;
+
+  // ---------- all-sites table (keyboard and screen-reader path to every site) ----------
+  const LBL = ["City", "State", "Operator", "Size class", "MW", "Pushback", "Location confidence"];
+  const stb = document.querySelector("#site-table tbody");
+  sites.slice().sort((a, b) => d3.ascending(a.state, b.state) || d3.ascending(a.facility_name, b.facility_name)).forEach(d => {
+    const tr = el("tr"); const td = el("td"); const b = el("button", null, d.facility_name || "(unnamed)"); b.type = "button";
+    b.onclick = () => { select(d, true); document.getElementById("map").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    td.append(b); tr.append(td);
+    [d.city, d.state, d.op, d.size.label, d.mw, d.pushback ? "Yes" : "None reported", d.location_confidence || "Not given"].forEach((v, i) => { const c = el("td", null, v || "—"); c.dataset.label = LBL[i]; tr.append(c); });
+    stb.append(tr);
+  });
+
+  // ---------- notes and dates ----------
+  const conf = d3.rollup(sites, v => v.length, d => d.location_confidence || "not given");
+  const latest = d3.max(raw, d => d.date_updated ? mdyToIso(d.date_updated) : "");
+  document.getElementById("mapnotes").textContent =
+    `Map notes: all rows from the "FracTracker Data Centers" sheet with status Operating (${fmt(sites.length)} facilities, of which ${conf.get("High") || 0} have high location confidence, ` +
+    `${conf.get("Medium") || 0} medium and ${conf.get("Low") || 0} low; latest record update ${longDate(latest)}). Dot size and shade follow the sheet's size class; ` +
+    `${sites.filter(d => d.size.rank === 0).length} facilities have no size reported. Reported MW totals use only rows with a single number and skip ranges such as "150–400". ` +
+    `"No pushback reported" means the sheet says Unknown or is blank, not that there was none.`;
+  document.getElementById("dates").textContent =
+    `Last updated: ${longDate(window.OPERATING_UPDATED || REFRESHED)}; Last data refresh on ${longDate(REFRESHED)} [FracTracker Alliance: most recent record ${longDate(latest)}].`;
+})();
+</script>
+</body>
+</html>

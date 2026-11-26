@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Data Center Restrictions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Atlas tokens. Policy types: moratorium blue, ban red, zoning & siting yellow, expired moratorium light blue
+     (the same colors as the Flourish treemap). */
+  :root {
+    color-scheme: light;
+    --bg: #f4f5f2; --surface: #ffffff; --ink: #1d2421; --muted: #5d6762; --line: #d9ddd8; --land: #e4e7e2; --stateline: #ffffff;
+    --link: #0b5c99; --focus: #1d2421; --shadow: 0 6px 24px rgba(0,0,0,.12);
+    --mor: #1f6fc5; --ban: #c8102e; --zone: #f0b400; --expired: #a9c9ec; --tagtext: #ffffff; --zonetext: #1d2421; --hl: #1d2421;
+    --f-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --f-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #141917; --surface: #1c2220; --ink: #e7ebe7; --muted: #9aa49f; --line: #2f3734; --land: #29302d; --stateline: #141917;
+      --link: #8cc4f5; --focus: #e7ebe7; --shadow: 0 6px 24px rgba(0,0,0,.5);
+      --mor: #4a9ff0; --ban: #ff4d5e; --zone: #ffcc33; --expired: #2f4d6e; --tagtext: #0f1412; --zonetext: #0f1412; --hl: #e7ebe7;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #141917; --surface: #1c2220; --ink: #e7ebe7; --muted: #9aa49f; --line: #2f3734; --land: #29302d; --stateline: #141917;
+    --link: #8cc4f5; --focus: #e7ebe7; --shadow: 0 6px 24px rgba(0,0,0,.5);
+    --mor: #4a9ff0; --ban: #ff4d5e; --zone: #ffcc33; --expired: #2f4d6e; --tagtext: #0f1412; --zonetext: #0f1412; --hl: #e7ebe7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--f-body); }
+  a { color: var(--link); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding-block: 26px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 22px; }
+  .wrap { grid-template-columns: minmax(0, 1fr); } .wrap > * { min-width: 0; }   /* wide tables and charts scroll in their own boxes, never the page */
+  .eyebrow { font: 500 12px/1.4 var(--f-data); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+  .eyebrow a { color: inherit; }
+  h1 { font-size: clamp(28px, 4.2vw, 40px); line-height: 1.08; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 10px; text-wrap: balance; max-width: 22ch; }
+  h2 { font-size: 19px; line-height: 1.25; margin: 0 0 4px; text-wrap: balance; }
+  .lede { margin: 0; color: var(--muted); max-width: 68ch; font-size: 16px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px 34px; margin-top: 14px; }
+  .stat .v { font: 500 26px/1.1 var(--f-data); }
+  .stat .l { font-size: 12.5px; color: var(--muted); }
+  button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .fbtn { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+  .fbtn .n { font: 12.5px var(--f-data); color: var(--muted); }
+  .fbtn[aria-pressed="false"] { background: transparent; color: var(--muted); }
+  .fbtn[aria-pressed="false"] .sw { opacity: .3; }
+  .check { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--muted); cursor: pointer; margin-left: 6px; }
+  .check input { width: 16px; height: 16px; accent-color: var(--ink); margin: 0; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; display: inline-block; }
+  .sw.ban { background: var(--ban); } .sw.moratorium { background: var(--mor); } .sw.expired { background: var(--expired); } .sw.zoning { background: var(--zone); }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: stretch; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  .map-card { position: relative; overflow: hidden; display: flex; flex-direction: column; }
+  .mapwrap { position: relative; }
+  #map { display: block; width: 100%; height: auto; touch-action: none; cursor: grab; }
+  #map.dragging { cursor: grabbing; }
+  .landp { fill: var(--land); }
+  .cmesh { fill: none; stroke: var(--stateline); stroke-width: .35; vector-effect: non-scaling-stroke; opacity: .7; }
+  .smesh { fill: none; stroke: var(--stateline); stroke-width: 1.1; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .county { stroke: var(--stateline); stroke-width: .4; vector-effect: non-scaling-stroke; cursor: pointer; }
+  .county.ban { fill: var(--ban); } .county.moratorium { fill: var(--mor); } .county.expired { fill: var(--expired); } .county.zoning { fill: var(--zone); }
+  .county.dim { opacity: .25; }
+  .county.hl { stroke: var(--hl); stroke-width: 2; }
+  .sel { fill: none; stroke: var(--hl); stroke-width: 2.6; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .zoom { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
+  .zoom button { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 600 17px/1 var(--f-body); cursor: pointer; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 10px 12px 4px; border-top: 1px solid var(--line); }
+  .lgbtn { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 6px; padding: 3px 7px; cursor: pointer; }
+  .lgbtn:hover { border-color: var(--line); }
+  .lgbtn[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); }
+  .timeline { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+  .playbtn { width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--ink); color: var(--surface); display: grid; place-items: center; cursor: pointer; flex: none; }
+  .playbtn svg { width: 12px; height: 12px; fill: currentColor; }
+  .timeline input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--ink); height: 4px; }
+  .tl-label { font: 500 13px var(--f-data); white-space: nowrap; }
+  .caption { margin: 0; padding: 0 12px 4px; font-size: 13px; }
+  .caption b { font-family: var(--f-data); font-weight: 500; }
+  .srcline { font-size: 12.5px; color: var(--muted); margin: 0; padding: 4px 12px 12px; }
+
+  .info { display: flex; flex-direction: column; min-height: 0; max-height: 760px; }
+  .info-head { padding: 14px 16px 8px; border-bottom: 1px solid var(--line); }
+  .info-head h2 { font-size: 17px; }
+  .info-head p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+  .info-body { overflow-y: auto; padding: 4px 12px 12px; flex: 1 1 auto; min-height: 0; }
+  .mon { font: 600 11.5px/1 var(--f-data); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
+  .act { border: 1px solid var(--line); border-left: 4px solid var(--c, var(--mor)); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  .act.ban { --c: var(--ban); } .act.moratorium { --c: var(--mor); } .act.expired { --c: var(--expired); } .act.zoning { --c: var(--zone); }
+  .act .d { font-weight: 700; font-size: 14px; } .act .st { font: 500 11px var(--f-data); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-left: 6px; }
+  .act .p { font-weight: 700; margin: 2px 0 6px; }
+  .tag { display: inline-block; font: 600 10.5px/1 var(--f-data); letter-spacing: .06em; text-transform: uppercase; padding: 4px 6px; border-radius: 3px; margin: 0 4px 6px 0; }
+  .tag.ban { background: var(--ban); color: var(--tagtext); } .tag.moratorium { background: var(--mor); color: var(--tagtext); }
+  .tag.expired { background: var(--expired); color: var(--ink); } .tag.zoning { background: var(--zone); color: var(--zonetext); }
+  .tag.until { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  .act .nm { font: 13px/1.4 var(--f-data); margin: 0 0 4px; }
+  .act .ds { font-size: 13.5px; color: var(--muted); margin: 0 0 4px; }
+  .act a { font-size: 13px; }
+  .more { width: 100%; padding: 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 600 13px var(--f-body); cursor: pointer; margin-top: 4px; }
+  .back { background: none; border: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 13px; padding: 0; margin-bottom: 4px; }
+  .empty { color: var(--muted); font-size: 13.5px; margin: 10px 0; }
+
+  .chart { padding: 16px; }
+  .chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 14px; }
+  .chart-head a { font-weight: 600; font-size: 13.5px; }
+  figure.img { margin: 8px 0 0; background: #ffffff; border-radius: 6px; padding: 12px; border: 1px solid var(--line); }
+  figure.img img { display: block; width: 100%; max-width: 1024px; height: auto; margin: 0 auto; }
+  .sub { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+
+  .tbl { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { font: 600 11.5px/1.3 var(--f-data); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); vertical-align: bottom; white-space: nowrap; }
+  .sortbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+  .sortbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  th[aria-sort="descending"] .sortbtn::after { content: "▼"; font-size: 9px; }
+  th[aria-sort="ascending"] .sortbtn::after { content: "▲"; font-size: 9px; }
+  .q { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--muted); font-size: 10px; cursor: help; margin-left: 4px; position: relative; vertical-align: 1px; }
+  .q .pop { display: none; position: absolute; top: 20px; right: -8px; z-index: 5; width: 230px; padding: 8px 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font: 400 12.5px/1.45 var(--f-body); letter-spacing: 0; text-transform: none; text-align: left; white-space: normal; }
+  .q:hover .pop, .q:focus .pop { display: block; }
+  tbody tr:hover > * { background: var(--bg); }
+  td.zero { color: var(--muted); }
+  .mix { display: flex; width: 110px; height: 10px; border-radius: 2px; overflow: hidden; margin-left: auto; background: var(--line); }
+  .mix i { display: block; height: 100%; }
+  .section { padding: 16px 16px 12px; }
+  .tblnote { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); max-width: 92ch; }
+  details.all { font-size: 13.5px; margin-top: 10px; }
+  details.all summary { cursor: pointer; font-weight: 600; }
+  .alltbl { max-height: 420px; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .alltbl td, .alltbl th { text-align: left; }
+  .alltbl td button { background: none; border: 0; padding: 0; color: var(--link); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
+  .lbl-short { display: none; }
+
+  .tip { position: fixed; z-index: 20; pointer-events: none; max-width: 270px; padding: 7px 10px; background: var(--ink); color: var(--bg); border-radius: 6px; font-size: 12.5px; line-height: 1.35; opacity: 0; transition: opacity .08s; }
+  .tip.show { opacity: 1; } .tip b { display: block; font-size: 13px; }
+
+  .pagenav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .pn-prev { color: var(--link); background: none; border: 0; cursor: pointer; padding: 0; font: inherit; font-size: 14px; }
+  .pn-next { display: grid; gap: 3px; min-width: min(100%, 380px); max-width: 460px; margin-left: auto; padding: 16px 20px; border-radius: 12px; background: var(--ink); color: var(--surface); text-align: left; border: 0; cursor: pointer; font: inherit; }
+  .pn-next .k { font: 500 11.5px/1.3 var(--f-data); letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+  .pn-next .t { font-size: 19px; font-weight: 800; } .pn-next .d { font-size: 13.5px; opacity: .85; }
+  footer { border-top: 4px solid var(--ink); padding-top: 16px; display: grid; gap: 8px; font-size: 12.5px; color: var(--muted); }
+  footer p { margin: 0; max-width: 100ch; }
+
+  @media (max-width: 900px) { .stage { grid-template-columns: minmax(0, 1fr); } .info { max-height: 560px; } }
+  @media (max-width: 600px) {
+    .zoom { position: static; flex-direction: row; justify-content: flex-end; padding: 8px 8px 0; }
+    .pn-next { min-width: 0; max-width: none; margin-left: 0; width: 100%; }
+    .pagenav { flex-direction: column-reverse; align-items: stretch; }
+    .lbl-long { display: none; } .lbl-short { display: inline; }
+    #state-table { font-size: 12.5px; }
+    #state-table th, #state-table td { padding: 6px 3px; }
+    #state-table .q { width: 13px; height: 13px; margin-left: 2px; font-size: 9px; }
+    #state-table thead th { letter-spacing: .02em; }
+    /* the Mix bar is decorative; on phones the three count columns carry it */
+    #state-table th[data-key="mix"], #state-table td:last-child { display: none; }
+    .q .pop { right: auto; left: -120px; width: 200px; }
+    #county-table thead { display: none; }
+    #county-table, #county-table tbody, #county-table tr, #county-table td { display: block; width: 100%; }
+    #county-table tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+    #county-table td { border: 0; padding: 2px 10px; }
+    #county-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Local government action · Passed or enacted · Source: <a href="https://www.datacenterpolicy.com/" target="_blank" rel="noopener noreferrer">Data Center Policy Database</a></p>
+    <h1>Counties with local data center moratoria, bans and zoning rules</h1>
+    <p class="lede">Each shaded county has at least one city, town, township or county government that passed a data center moratorium, ban, or zoning or siting rule. Click a county to see what was passed and where it came from.</p>
+    <div class="stats" id="stats" aria-live="polite"></div>
+  </header>
+
+  <div class="filters" role="group" aria-label="Filter by policy type">
+    <span id="type-btns" style="display:contents"></span>
+    <label class="check"><input type="checkbox" id="hide-exp"> Hide moratoria that have expired</label>
+  </div>
+
+  <div class="stage">
+    <div class="card map-card">
+      <div class="mapwrap">
+        <svg id="map" viewBox="0 0 975 610" role="img" aria-labelledby="map-desc"><desc id="map-desc">County map of the United States. Counties where a local government passed a data center policy are colored by their strongest action: ban red, moratorium in effect blue, expired moratorium light blue, zoning and siting rules yellow. The list beside the map and the tables below give the same information.</desc></svg>
+        <div class="zoom" aria-label="Map zoom">
+          <button type="button" id="zin" aria-label="Zoom in" title="Zoom in">+</button>
+          <button type="button" id="zout" aria-label="Zoom out" title="Zoom out">&minus;</button>
+          <button type="button" id="zreset" aria-label="Reset zoom" title="Reset zoom">&#8634;</button>
+        </div>
+      </div>
+      <div class="legend" id="legend" role="group" aria-label="Legend: click to list only that kind of action"></div>
+      <div class="timeline">
+        <button type="button" class="playbtn" id="play" aria-label="Play the timeline"><svg viewBox="0 0 12 12" aria-hidden="true"><path id="playicon" d="M2 1v10l9-5z"/></svg></button>
+        <input type="range" id="month" min="0" max="0" value="0" aria-label="Show actions passed through this month">
+        <span class="tl-label" id="tl-label"></span>
+      </div>
+      <p class="caption" id="caption" aria-live="polite"></p>
+      <p class="srcline">Source: <a href="https://www.datacenterpolicy.com/database" target="_blank" rel="noopener noreferrer">The Data Center Policy Database</a> (Bridges et al., 2026)</p>
+    </div>
+    <aside class="card info" aria-label="Local actions list">
+      <div class="info-head" id="info-head"></div>
+      <div class="info-body" id="info-body"></div>
+    </aside>
+  </div>
+
+  <section class="card chart" aria-labelledby="c1">
+    <div class="chart-head"><h2 id="c1">Local actions passed per year</h2><a href="https://datawrapper.dwcdn.net/p2XjD/2/" target="_blank" rel="noopener noreferrer">Open interactive chart</a></div>
+    <figure class="img"><a href="https://datawrapper.dwcdn.net/p2XjD/2/" target="_blank" rel="noopener noreferrer"><img src="img/trend.png" width="1240" height="982" alt="Line chart, Local data center moratoria took off in 2026: local data center actions passed per year by type, 2019 to 2026. The total stays between 1 and 12 a year through 2024, rises to 67 in 2025 and 372 in 2026, driven by 336 moratoria; zoning and siting rules peak at 35 in 2025, and bans reach 12 in 2026."></a></figure>
+    <p class="sub">Chart made with Datawrapper. It shows all states and policy types; the map filters above don't change it.</p>
+  </section>
+
+  <section class="card chart" aria-labelledby="c2">
+    <div class="chart-head"><h2 id="c2">Local actions by state and type</h2><a href="https://public.flourish.studio/visualisation/31052165/" target="_blank" rel="noopener noreferrer">Open interactive treemap in Flourish</a></div>
+    <figure class="img"><a href="https://public.flourish.studio/visualisation/31052165/" target="_blank" rel="noopener noreferrer"><img src="img/treemap.png" width="1024" height="761" alt="Treemap, U.S. local county data center restrictions: 469 local policies grouped by type and state. Moratoria are by far the largest group, led by Wisconsin, North Carolina, Michigan and Ohio; zoning and siting rules are led by Virginia and Illinois; bans are the smallest group, led by New Jersey."></a></figure>
+    <p class="sub">Treemap made with Flourish. It shows all 469 passed or enacted local policies; the map filters above don't change it. Open it in Flourish to hover for counts.</p>
+  </section>
+
+  <section class="card section" aria-labelledby="st-title">
+    <h2 id="st-title">By state</h2>
+    <div class="tbl"><table id="state-table"><thead><tr id="state-head"></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+    <p class="srcline" style="padding:8px 0 0">Source: <a href="https://www.datacenterpolicy.com/database" target="_blank" rel="noopener noreferrer">The Data Center Policy Database</a> (Bridges et al., 2026). Counts follow the filters and the timeline above.</p>
+    <details class="all">
+      <summary>Show all counties with a local policy as a table</summary>
+      <div class="alltbl"><table id="county-table"><thead><tr><th>County</th><th>State</th><th>Strongest action</th><th>Policies</th><th>Places</th></tr></thead><tbody></tbody></table></div>
+    </details>
+  </section>
+
+  <nav class="pagenav" aria-label="Pages">
+    <button type="button" class="pn-prev" data-go="operating">← Previous: Operating data centers</button>
+    <button type="button" class="pn-next" data-go="backlash"><span class="k">Next · 3 of 3</span><span class="t">Backlash next door →</span><span class="d">What sparks a restriction: the next proposal, not the data center already there.</span></button>
+  </nav>
+
+  <footer>
+    <p id="mapnotes"></p>
+    <p>Data source: <a href="https://www.datacenterpolicy.com/database" target="_blank" rel="noopener noreferrer">The Data Center Policy Database</a>. Suggested citation: Bridges, Lauren, Grace Gould, Catarina Coelho Herrera, Isabella Scoresone, and Jack Hauger. 2026. <cite>The Data Center Policy Database</cite>. June 1. <a href="https://doi.org/10.17613/PVSTG-4A775" target="_blank" rel="noopener noreferrer">https://doi.org/10.17613/PVSTG-4A775</a>. The database summarizes public policy records and does not guarantee accuracy or completeness.</p>
+    <p id="dates"></p>
+  </footer>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script src="data/local_policies.js"></script>
+<script src="data/counties-10m.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  const W = 975, H = 610;
+  const policies = (window.LOCAL_POLICIES || []).filter(p => p.date);
+  const undated = (window.LOCAL_POLICIES || []).filter(p => !p.date);
+  const REFRESHED = window.POLICIES_UPDATED || "2026-11-26";
+  const TYPES = [{ key: "moratorium", label: "Moratorium" }, { key: "ban", label: "Ban" }, { key: "zoning", label: "Zoning & siting rules" }];
+  const CLASSES = [
+    { key: "ban", label: "Ban", rank: 4 }, { key: "moratorium", label: "Moratorium in effect", rank: 3 },
+    { key: "expired", label: "Moratorium expired", rank: 2 }, { key: "zoning", label: "Zoning & siting rules only", rank: 1 },
+  ];
+  const clsOf = new Map(CLASSES.map(c => [c.key, c]));
+  const TAG = { ban: "Ban", moratorium: "Moratorium", expired: "Moratorium, expired", zoning: "Zoning & siting" };
+  const fmt = d3.format(",");
+  const el = (t, c, txt) => { const n = document.createElement(t); if (c) n.className = c; if (txt != null) n.textContent = txt; return n; };
+  const sw = k => { const s = el("span", "sw " + k); s.setAttribute("aria-hidden", "true"); return s; };
+  const safeUrl = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch (e) { return null; } };
+  const go = v => { try { window.parent.postMessage({ atlasView: v }, "*"); } catch (e) {} };
+  document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.go)));
+  const dShort = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  const dLong = iso => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  const monthName = ym => new Date(ym + "-15T12:00:00").toLocaleDateString("en-US", { year: "numeric", month: "short" });
+  const monthLong = ym => new Date(ym + "-15T12:00:00").toLocaleDateString("en-US", { year: "numeric", month: "long" });
+  const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\bsaint\b/g, "st").replace(/[^a-z0-9]/g, "");
+
+  // ---------- timeline months ----------
+  const firstYM = d3.min(policies, p => p.date.slice(0, 7)), lastYM = REFRESHED.slice(0, 7);
+  const months = [];
+  for (let d = new Date(firstYM + "-01T12:00:00"); d.toISOString().slice(0, 7) <= lastYM; d.setMonth(d.getMonth() + 1)) months.push(d.toISOString().slice(0, 7));
+  const monthEnd = ym => { const d = new Date(ym + "-01T12:00:00"); d.setMonth(d.getMonth() + 1); d.setDate(0); return d.toISOString().slice(0, 10); };
+  let mi = months.length - 1;
+  const asOf = () => mi === months.length - 1 ? REFRESHED : monthEnd(months[mi]);       // expiry is judged against the date shown
+  const classOf = p => p.action === "moratorium" ? (p.end && p.end < asOf() ? "expired" : "moratorium") : p.action;
+
+  // ---------- filter state ----------
+  const state = { types: new Set(TYPES.map(t => t.key)), hideExpired: false, listClass: null, county: null, shown: 10 };
+  const inTime = p => p.date ? p.date <= asOf() : mi === months.length - 1;   // the one undated policy counts only at the latest month
+  const included = p => inTime(p) && state.types.has(p.action) && !(state.hideExpired && classOf(p) === "expired");
+
+  // ---------- filter buttons ----------
+  (function () {
+    const host = document.getElementById("type-btns");
+    const totals = d3.rollup(window.LOCAL_POLICIES || [], v => v.length, p => p.action);
+    TYPES.forEach(t => {
+      const b = el("button", "fbtn"); b.type = "button"; b.setAttribute("aria-pressed", "true");
+      b.append(sw(t.key), t.label, el("span", "n", fmt(totals.get(t.key) || 0)));
+      b.addEventListener("click", () => {
+        const on = b.getAttribute("aria-pressed") === "true";
+        b.setAttribute("aria-pressed", on ? "false" : "true");
+        on ? state.types.delete(t.key) : state.types.add(t.key);
+        state.shown = 10; update();
+      });
+      host.append(b);
+    });
+    document.getElementById("hide-exp").addEventListener("change", e => { state.hideExpired = e.target.checked; state.shown = 10; update(); });
+  })();
+
+  // ---------- legend (click to list only that class) ----------
+  (function () {
+    const lg = document.getElementById("legend");
+    CLASSES.forEach(c => {
+      const b = el("button", "lgbtn"); b.type = "button"; b.dataset.k = c.key; b.setAttribute("aria-pressed", "false");
+      b.append(sw(c.key), c.label);
+      b.addEventListener("click", () => { state.listClass = state.listClass === c.key ? null : c.key; state.county = null; state.shown = 10; update(); });
+      lg.append(b);
+    });
+  })();
+
+  // ---------- map ----------
+  const svg = d3.select("#map"), root = svg.append("g"), landG = root.append("g"), countyG = root.append("g"), meshG = root.append("g");
+  const selPath = root.append("path").attr("class", "sel").style("display", "none");
+  let path = null, allCounties = [], visible = [];
+  const tip = document.getElementById("tip");
+  const moveTip = e => { const r = tip.getBoundingClientRect(); let x = e.clientX + 14, y = e.clientY + 14; if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14; if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14; tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px"; };
+  const hideTip = () => tip.classList.remove("show");
+
+  function setupCounties() {
+    const byCounty = new Map();
+    const unmatched = [];
+    if (window.US_ATLAS) {
+      const us = window.US_ATLAS, nation = topojson.feature(us, us.objects.nation);
+      const proj = d3.geoAlbersUsa().fitExtent([[10, 10], [W - 50, H - 10]], nation);
+      path = d3.geoPath(proj);
+      landG.append("path").attr("class", "landp").attr("d", path(nation));
+      landG.append("path").attr("class", "cmesh").attr("d", path(topojson.mesh(us, us.objects.counties, (a, b) => a !== b)));
+      meshG.append("path").attr("class", "smesh").attr("d", path(topojson.mesh(us, us.objects.states, (a, b) => a !== b)));
+      const stateFips = new Map(us.objects.states.geometries.map(g => [g.properties.name, g.id]));
+      const stateName = new Map(us.objects.states.geometries.map(g => [g.id, g.properties.name]));
+      const index = d3.group(topojson.feature(us, us.objects.counties).features, f => f.id.slice(0, 2) + "|" + norm(f.properties.name));
+      policies.concat(undated).forEach(p => (p.counties || []).forEach(c => {
+        let cands = index.get((stateFips.get(p.state) || "") + "|" + norm(c.name)) || [];
+        if (cands.length > 1) { const want = cands.filter(f => (+f.id.slice(2) >= 500) === (c.kind === "city")); if (want.length) cands = want; }
+        if (!cands.length) { unmatched.push(p.locality); return; }
+        const f = cands[0];
+        if (!byCounty.has(f.id)) {
+          const fips = +f.id.slice(2), isCity = fips >= 500 && ["51", "24", "29", "32"].includes(f.id.slice(0, 2)), st = stateName.get(f.id.slice(0, 2));
+          byCounty.set(f.id, { id: f.id, feature: f, d: path(f), state: st, all: [],
+            label: isCity ? f.properties.name + " (city)" : st === "Louisiana" ? f.properties.name + " Parish" : st === "Alaska" ? f.properties.name : f.properties.name + " County" });
+        }
+        byCounty.get(f.id).all.push(p);
+      }));
+    } else {
+      svg.attr("hidden", true);
+      document.querySelector(".mapwrap").append(el("p", "empty", "The county map could not load; the list and tables still work."));
+      policies.concat(undated).forEach(p => (p.counties || []).forEach(c => {
+        const id = p.state + "|" + c.name;
+        if (!byCounty.has(id)) byCounty.set(id, { id, feature: null, d: null, state: p.state, all: [], label: c.name + " County" });
+        byCounty.get(id).all.push(p);
+      }));
+    }
+    allCounties = [...byCounty.values()];
+    allCounties.forEach(r => r.all.sort((a, b) => d3.descending(a.date || "", b.date || "")));
+    window.__MAP_CHECK__ = { counties: allCounties.length, unmatched };
+  }
+  setupCounties();
+  const countyOfPolicy = new Map();
+  allCounties.forEach(r => r.all.forEach(p => { if (!countyOfPolicy.has(p)) countyOfPolicy.set(p, []); countyOfPolicy.get(p).push(r); }));
+
+  const zoom = d3.zoom().scaleExtent([1, 24]).translateExtent([[0, 0], [W, H]])
+    .filter(e => (e.type === "wheel" ? (e.ctrlKey || e.metaKey) : (!e.ctrlKey || e.type === "touchstart")) && !e.button)
+    .on("start", e => { if (e.sourceEvent && e.sourceEvent.type === "mousedown") svg.classed("dragging", true); hideTip(); })
+    .on("zoom", e => root.attr("transform", e.transform)).on("end", () => svg.classed("dragging", false));
+  svg.call(zoom).on("dblclick.zoom", null);
+  document.getElementById("zin").onclick = () => svg.transition().duration(300).call(zoom.scaleBy, 1.8);
+  document.getElementById("zout").onclick = () => svg.transition().duration(300).call(zoom.scaleBy, 1 / 1.8);
+  document.getElementById("zreset").onclick = () => svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity);
+
+  function highlight(records) { const ids = new Set((records || []).map(r => r.id)); countyG.selectAll("path").classed("hl", d => ids.has(d.id)); }
+
+  // ---------- the one redraw ----------
+  function update() {
+    const shown = (window.LOCAL_POLICIES || []).filter(included);
+    visible = [];
+    allCounties.forEach(r => {
+      r.policies = r.all.filter(included);
+      if (!r.policies.length) return;
+      r.cls = d3.greatest(r.policies.map(classOf), c => clsOf.get(c).rank);
+      visible.push(r);
+    });
+    countyG.selectAll("path").data(visible.filter(r => r.d), r => r.id).join(enter => enter.append("path").attr("d", r => r.d)
+      .on("pointerenter", (e, r) => { d3.select(e.currentTarget).raise().classed("hl", true);
+        tip.replaceChildren(el("b", null, `${r.label}, ${r.state}`), document.createTextNode(`${clsOf.get(r.cls).label} · ${r.policies.length} ${r.policies.length === 1 ? "action" : "actions"}`));
+        tip.classList.add("show"); moveTip(e); })
+      .on("pointermove", moveTip)
+      .on("pointerleave", e => { d3.select(e.currentTarget).classed("hl", false); hideTip(); })
+      .on("click", (e, r) => { if (e.defaultPrevented) return; state.county = r.id; state.listClass = null; state.shown = 10; update(); }))
+      .attr("class", r => "county " + r.cls).classed("dim", r => !!state.listClass && r.cls !== state.listClass);
+    selPath.raise();
+    const sel = state.county && visible.find(r => r.id === state.county);
+    if (sel && sel.d) selPath.style("display", null).attr("d", sel.d); else selPath.style("display", "none");
+    if (state.county && !sel) state.county = null;
+
+    // stats
+    const host = document.getElementById("stats"); host.replaceChildren();
+    const inForce = shown.filter(p => classOf(p) === "moratorium").length;
+    [[fmt(visible.length), "counties"], [fmt(shown.length), "local policies"], [new Set(shown.map(p => p.state)).size, "states"], [fmt(inForce), "moratoria still in effect"]]
+      .forEach(([v, l]) => { const s = el("div", "stat"); s.append(el("div", "v", String(v)), el("div", "l", l)); host.append(s); });
+    document.getElementById("tl-label").textContent = "Through " + monthName(months[mi]);
+    document.getElementById("caption").replaceChildren(el("b", null, fmt(shown.length)), ` local actions in `, el("b", null, fmt(visible.length)), ` counties through ${monthLong(months[mi])}`);
+    document.querySelectorAll(".lgbtn").forEach(b => b.setAttribute("aria-pressed", b.dataset.k === state.listClass ? "true" : "false"));
+    renderList(shown);
+    drawStateTable(shown);
+    drawCountyTable();
+  }
+
+  // ---------- info box: most recent actions / one county / one class ----------
+  const head = document.getElementById("info-head"), body = document.getElementById("info-body");
+  function card(p) {
+    const c = classOf(p);
+    const a = el("article", "act " + c);
+    const top = el("div"); top.append(el("span", "d", p.date ? dShort(p.date) : "Date not recorded"), el("span", "st", p.status)); a.append(top);
+    a.append(el("div", "p", `${p.locality}, ${p.state}`));
+    const tags = el("div"); tags.append(el("span", "tag " + c, TAG[c]));
+    if (p.action === "moratorium") tags.append(el("span", "tag until", p.end ? (c === "expired" ? "Ended " : "Until ") + dShort(p.end) : "No end date"));
+    a.append(tags);
+    if (p.name) a.append(el("p", "nm", p.name));
+    if (p.description) a.append(el("p", "ds", p.description));
+    const urls = (p.sources || []).map(safeUrl).filter(Boolean);
+    urls.forEach((u, i) => { const l = el("a", null, urls.length > 1 ? `Source ${i + 1}` : "Source"); l.href = u; l.target = "_blank"; l.rel = "noopener noreferrer"; l.title = u; a.append(l, document.createTextNode(" ")); });
+    if (!urls.length) a.append(el("span", "ds", p.source_text ? "Source (no link): " + p.source_text : "No source link recorded"));
+    const cs = countyOfPolicy.get(p) || [];
+    a.addEventListener("mouseenter", () => highlight(cs)); a.addEventListener("mouseleave", () => highlight([]));
+    return a;
+  }
+  function renderList(shown) {
+    head.replaceChildren(); body.replaceChildren();
+    let list, title, sub;
+    const sel = state.county && visible.find(r => r.id === state.county);
+    if (sel) {
+      list = sel.policies.slice();
+      const back = el("button", "back", "← Most recent actions"); back.type = "button"; back.onclick = () => { state.county = null; update(); };
+      head.append(back); title = `${sel.label}, ${sel.state}`; sub = `${list.length} ${list.length === 1 ? "action" : "actions"} · strongest: ${clsOf.get(sel.cls).label.toLowerCase()}`;
+    } else if (state.listClass) {
+      list = shown.filter(p => classOf(p) === state.listClass);
+      const back = el("button", "back", "← All recent actions"); back.type = "button"; back.onclick = () => { state.listClass = null; update(); };
+      head.append(back); title = clsOf.get(state.listClass).label; sub = `${fmt(list.length)} actions, newest first. Click the legend item again to clear.`;
+    } else {
+      list = shown; title = "Most recent actions"; sub = "Click a shaded county for its full list, or a filter button or legend item to list only those.";
+    }
+    head.append(el("h2", null, title), el("p", null, sub));
+    list.sort((a, b) => d3.descending(a.date || "", b.date || ""));
+    const page = sel ? list : list.slice(0, state.shown);
+    let lastM = null;
+    page.forEach(p => { const m = p.date ? p.date.slice(0, 7) : "none"; if (m !== lastM) { body.append(el("div", "mon", m === "none" ? "Date not recorded" : monthLong(m))); lastM = m; } body.append(card(p)); });
+    if (!list.length) body.append(el("p", "empty", "No actions match the filters."));
+    if (!sel && list.length > page.length) {
+      const b = el("button", "more", `Load 10 more · ${fmt(list.length - page.length)} older`); b.type = "button";
+      b.onclick = () => { state.shown += 10; const y = body.scrollTop; update(); body.scrollTop = y; };
+      body.append(b);
+    }
+  }
+
+  // ---------- state table ----------
+  const COLS = [
+    { key: "state", label: "State", short: "State", txt: true },
+    { key: "counties", label: "Counties", short: "Cty.", help: "Counties with at least one passed local action, including ones passed by a town or township inside the county." },
+    { key: "n", label: "Policies", short: "Pol.", help: "Local data center policies passed or signed into law (Data Center Policy Database)." },
+    { key: "mor", label: "Moratoria", short: "Mor.", help: "Policies that pause new data centers for a set time, including ones that have since expired." },
+    { key: "ban", label: "Bans", short: "Ban", help: "Policies that prohibit data centers outright, in all or part of the jurisdiction." },
+    { key: "zon", label: "Zoning", short: "Zon.", help: "Zoning, land-use, setback, noise, water and other siting rules. Some set where data centers may go rather than limiting them." },
+    { key: "mix", label: "Mix", short: "Mix", nosort: true, help: "The share of the state's policies that are moratoria (blue), bans (red) and zoning rules (yellow)." },
+  ];
+  const ABBR = { "Alabama": "AL", "Alaska": "AK", "Arizona": "AZ", "Arkansas": "AR", "California": "CA", "Colorado": "CO", "Connecticut": "CT", "Delaware": "DE", "Florida": "FL", "Georgia": "GA", "Hawaii": "HI", "Idaho": "ID", "Illinois": "IL", "Indiana": "IN", "Iowa": "IA", "Kansas": "KS", "Kentucky": "KY", "Louisiana": "LA", "Maine": "ME", "Maryland": "MD", "Massachusetts": "MA", "Michigan": "MI", "Minnesota": "MN", "Mississippi": "MS", "Missouri": "MO", "Montana": "MT", "Nebraska": "NE", "Nevada": "NV", "New Hampshire": "NH", "New Jersey": "NJ", "New Mexico": "NM", "New York": "NY", "North Carolina": "NC", "North Dakota": "ND", "Ohio": "OH", "Oklahoma": "OK", "Oregon": "OR", "Pennsylvania": "PA", "Rhode Island": "RI", "South Carolina": "SC", "South Dakota": "SD", "Tennessee": "TN", "Texas": "TX", "Utah": "UT", "Vermont": "VT", "Virginia": "VA", "Washington": "WA", "West Virginia": "WV", "Wisconsin": "WI", "Wyoming": "WY" };
+  let sort = { key: "counties", dir: "descending" };
+  (function () {
+    const tr = document.getElementById("state-head");
+    COLS.forEach(c => {
+      const th = el("th", c.txt ? "txt" : null); th.scope = "col"; th.dataset.key = c.key;
+      const b = el(c.nosort ? "span" : "button", c.nosort ? null : "sortbtn"); if (!c.nosort) b.type = "button";
+      b.append(el("span", "lbl-long", c.label)); const s = el("span", "lbl-short", c.short); s.setAttribute("aria-hidden", "true"); b.append(s);
+      if (!c.nosort) b.onclick = () => { sort = sort.key === c.key ? { key: c.key, dir: sort.dir === "descending" ? "ascending" : "descending" } : { key: c.key, dir: c.txt ? "ascending" : "descending" }; update(); };
+      th.append(b);
+      if (c.help) { const q = el("span", "q", "?"); q.tabIndex = 0; q.setAttribute("role", "note"); q.setAttribute("aria-label", c.label + ": " + c.help); q.append(el("span", "pop", c.help)); th.append(q); }
+      tr.append(th);
+    });
+  })();
+  function drawStateTable(shown) {
+    const cty = d3.rollup(visible, v => v.length, r => r.state);
+    const rows = d3.rollups(shown, v => ({ n: v.length, mor: v.filter(p => p.action === "moratorium").length, ban: v.filter(p => p.action === "ban").length, zon: v.filter(p => p.action === "zoning").length }), p => p.state)
+      .map(([s, o]) => Object.assign({ state: s, counties: cty.get(s) || 0 }, o));
+    const { key, dir } = sort, sg = dir === "ascending" ? 1 : -1;
+    rows.sort((a, b) => sg * (key === "state" ? a.state.localeCompare(b.state) : a[key] - b[key]) || (b.n - a.n) || a.state.localeCompare(b.state));
+    document.querySelectorAll("#state-head th").forEach(th => th.setAttribute("aria-sort", th.dataset.key === key ? dir : "none"));
+    const tb = document.querySelector("#state-table tbody"); tb.replaceChildren();
+    if (!rows.length) { const tr = el("tr"); const td = el("td", "empty", "No actions match the filters."); td.colSpan = COLS.length; tr.append(td); tb.append(tr); }
+    rows.forEach(r => {
+      const tr = el("tr");
+      const th = el("th"); th.scope = "row"; th.style.fontWeight = 400; th.style.textAlign = "left"; th.append(el("span", "lbl-long", r.state)); const ab = el("span", "lbl-short", ABBR[r.state] || r.state); ab.setAttribute("aria-hidden", "true"); th.append(ab); tr.append(th);
+      [r.counties, r.n, r.mor, r.ban, r.zon].forEach(v => tr.append(el("td", v ? null : "zero", fmt(v))));
+      const td = el("td"); const m = el("div", "mix"); m.setAttribute("role", "img"); m.setAttribute("aria-label", `${r.mor} moratoria, ${r.ban} bans, ${r.zon} zoning rules`);
+      [["mor", "var(--mor)"], ["ban", "var(--ban)"], ["zon", "var(--zone)"]].forEach(([k, c]) => { if (r[k]) { const i = el("i"); i.style.width = (100 * r[k] / r.n) + "%"; i.style.background = c; m.append(i); } });
+      td.append(m); tr.append(td); tb.append(tr);
+    });
+    const tf = document.querySelector("#state-table tfoot"); tf.replaceChildren();
+    const fr = el("tr"); const f0 = el("th"); f0.scope = "row"; f0.style.textAlign = "left"; f0.append(el("span", "lbl-long", `All ${rows.length} states`)); const fs = el("span", "lbl-short", "All"); fs.setAttribute("aria-hidden", "true"); f0.append(fs); fr.append(f0);
+    [visible.length, shown.length, d3.sum(rows, r => r.mor), d3.sum(rows, r => r.ban), d3.sum(rows, r => r.zon)].forEach(v => fr.append(el("td", null, fmt(v))));
+    fr.append(el("td"));
+    fr.querySelectorAll("th, td").forEach(c => { c.style.fontWeight = 600; c.style.borderTop = "2px solid var(--line)"; });
+    tf.append(fr);
+  }
+  function drawCountyTable() {
+    const tb = document.querySelector("#county-table tbody"); tb.replaceChildren();
+    visible.slice().sort((a, b) => clsOf.get(b.cls).rank - clsOf.get(a.cls).rank || a.state.localeCompare(b.state) || a.label.localeCompare(b.label)).forEach(r => {
+      const tr = el("tr"); const td = el("td"); const b = el("button", null, r.label); b.type = "button";
+      b.onclick = () => { state.county = r.id; update(); if (r.feature) { const [[x0, y0], [x1, y1]] = path.bounds(r.feature); const s = Math.max(2, Math.min(8, 0.5 / Math.max((x1 - x0) / W, (y1 - y0) / H))); svg.transition().duration(600).call(zoom.transform, d3.zoomIdentity.translate(W / 2, H / 2).scale(s).translate(-(x0 + x1) / 2, -(y0 + y1) / 2)); } document.getElementById("map").scrollIntoView({ behavior: "smooth", block: "start" }); };
+      td.append(b); tr.append(td);
+      [["State", r.state], ["Strongest action", clsOf.get(r.cls).label], ["Policies", String(r.policies.length)], ["Places", [...new Set(r.policies.map(p => p.place || "County-wide"))].join("; ")]]
+        .forEach(([l, v]) => { const c = el("td", null, v); c.dataset.label = l; tr.append(c); });
+      tb.append(tr);
+    });
+  }
+
+  // ---------- timeline ----------
+  const slider = document.getElementById("month"), playBtn = document.getElementById("play"), icon = document.getElementById("playicon");
+  slider.max = months.length - 1; slider.value = mi;
+  let timer = null;
+  const PLAY_FROM = Math.max(0, months.indexOf("2025-01"));
+  function stop() { clearInterval(timer); timer = null; icon.setAttribute("d", "M2 1v10l9-5z"); playBtn.setAttribute("aria-label", "Play the timeline"); }
+  slider.addEventListener("input", () => { stop(); mi = +slider.value; state.shown = 10; update(); });
+  playBtn.addEventListener("click", () => {
+    if (timer) return stop();
+    if (mi >= months.length - 1) mi = PLAY_FROM;
+    icon.setAttribute("d", "M2 1h3v10H2zM7 1h3v10H7z"); playBtn.setAttribute("aria-label", "Pause the timeline");
+    slider.value = mi; update();
+    timer = setInterval(() => { if (mi >= months.length - 1) return stop(); mi++; slider.value = mi; update(); }, 650);
+  });
+
+  // ---------- notes and dates ----------
+  const totalMor = (window.LOCAL_POLICIES || []).filter(p => p.action === "moratorium").length;
+  document.getElementById("mapnotes").textContent =
+    `Map notes: ${fmt((window.LOCAL_POLICIES || []).length)} local policies with status Passed or Signed/Enacted. Town and township actions are shown on the county that contains them; ` +
+    `a county is colored by its strongest action (ban, then moratorium, then zoning). Each policy has one type: a policy tagged with both a moratorium and a ban counts as a moratorium, ` +
+    `and "Zoning & siting rules" covers zoning, land-use, setback, noise, water, tax and transmission rules, which can include rules that set where data centers may go, not only limits. ` +
+    `Madison County, NC's 2023 "Limited Moratorium on Data Processing Facilities", tagged only as zoning in the database, counts as a moratorium. ` +
+    `A moratorium counts as expired when its listed end date is before ${dShort(REFRESHED)} (on the timeline, before the end of the month shown); ` +
+    `${(window.LOCAL_POLICIES || []).filter(p => p.expired).length} of ${totalMor} moratoria had expired by then. ` +
+    `Corrections to the source data: the Laurens County moratorium is listed under Alabama but is in Laurens County, South Carolina, per its own source; ` +
+    `DeKalb County's text amendment was listed under Illinois but is in Georgia; "Lousiana" was corrected to Louisiana; and misspelled names (Dubeque, Nicolett, Woodberry, Mongtomery, Winsdor) ` +
+    `were corrected to Dubuque, Nicollet, Woodbury, Montgomery and Windsor. ${undated.length} policy with no recorded date is counted only at the latest month of the timeline.`;
+  document.getElementById("dates").textContent =
+    `Last updated: ${dLong(REFRESHED)}; Last data refresh on ${dLong(REFRESHED)} [Data Center Policy Database: export dated November 17, 2026; most recent recorded action ${dLong(d3.max(policies, p => p.date))}].`;
+
+  update();
+})();
+</script>
+</body>
+</html>
