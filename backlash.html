@@ -158,6 +158,13 @@
     .pagenav { flex-direction: column-reverse; align-items: stretch; }
     .bar { grid-template-columns: 104px minmax(0, 1fr) 30px; }
   }
+  /* Substack email alerts (as on the model atlas) */
+  .subbar{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;margin:14px 0 4px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  .subbar .sb-label{margin:0;font-size:13px;color:var(--muted);flex:0 0 auto}
+  .subbar .sb-label b{color:var(--ink);font-weight:600}
+  .subbar .ssub{flex:1 1 320px;min-width:0;display:flex;justify-content:flex-end}
+  .subbar iframe{display:block;width:100%;height:130px;border:0;background:transparent;color-scheme:light}
+  @media (max-width:640px){.subbar{padding:10px 12px}.subbar .ssub{justify-content:flex-start}}
 </style>
 </head>
 <body>
@@ -295,6 +302,7 @@
     <button type="button" class="pn-next" data-go="operating"><span class="k2">Back to the start · 1 of 3</span><span class="t">Operating data centers →</span><span class="d">Where the industry's installed base sits, and where neighbors have pushed back.</span></button>
   </nav>
 
+  <div class="subbar" aria-label="Email alerts"><p class="sb-label"><b>Get email alerts</b> when new local restrictions pass</p><div class="ssub"><iframe src="https://mappingdatacenters.substack.com/embed" title="Subscribe to Mapping Data Centers on Substack" scrolling="no" loading="lazy"></iframe></div></div>
   <footer>
     <p>Data sources: local restrictions from <a href="https://www.datacenterpolicy.com/database" target="_blank" rel="noopener noreferrer">The Data Center Policy Database</a> (Bridges, Lauren, Grace Gould, Catarina Coelho Herrera, Isabella Scoresone, and Jack Hauger. 2026. <cite>The Data Center Policy Database</cite>. June 1. <a href="https://doi.org/10.17613/PVSTG-4A775" target="_blank" rel="noopener noreferrer">https://doi.org/10.17613/PVSTG-4A775</a>); operating and proposed data centers from <a href="https://www.fractracker.org/data-centers/" target="_blank" rel="noopener noreferrer">FracTracker Alliance</a> (data provided by FracTracker Alliance, 2026); town locations from the U.S. Census Bureau 2024 Gazetteer files; map outlines from us-atlas. FracTracker's lists of operating and proposed sites are still incomplete.</p>
     <p>Last updated: <time datetime="2026-11-26">November 26, 2026</time>; Last data refresh on November 26, 2026 [FracTracker Alliance: most recent record October 27, 2026; Data Center Policy Database: export dated November 17, 2026, most recent recorded action November 3, 2026].</p>

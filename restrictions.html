@@ -169,15 +169,42 @@
     #county-table td { border: 0; padding: 2px 10px; }
     #county-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
   }
+  /* Substack email alerts (as on the model atlas) */
+  .subbar{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;margin:14px 0 4px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  .subbar .sb-label{margin:0;font-size:13px;color:var(--muted);flex:0 0 auto}
+  .subbar .sb-label b{color:var(--ink);font-weight:600}
+  .subbar .ssub{flex:1 1 320px;min-width:0;display:flex;justify-content:flex-end}
+  .subbar iframe{display:block;width:100%;height:130px;border:0;background:transparent;color-scheme:light}
+  @media (max-width:640px){.subbar{padding:10px 12px}.subbar .ssub{justify-content:flex-start}}
+  .hsplit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 32px;align-items:center}
+  .hleft{min-width:0}
+  @media (max-width:900px){.hsplit{grid-template-columns:minmax(0,1fr)}}
+  .alertcta{min-width:0;display:grid;gap:8px;padding:14px 16px;border:1.5px solid color-mix(in srgb,var(--link) 55%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--link) 9%,var(--surface))}
+  .alertcta h2{font-size:16px;margin:0;line-height:1.25}
+  .alertcta p{margin:0;font-size:13px;line-height:1.45;color:var(--muted)}
+  .alertcta .alertnote{font-size:11.5px}
+  .alertcta .alertnote a{color:var(--link)}
+  .alertcta iframe{display:block;width:100%;height:120px;border:0;background:transparent;color-scheme:light}
+  .subplain{display:block;margin:6px 0 2px;padding:8px 12px;text-align:center;font:500 13px var(--f-body);color:var(--link);border:1px solid var(--line);border-radius:8px;text-decoration:none;background:transparent}
+  .subplain:hover{background:var(--bg);text-decoration:underline}
+  .subplain:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
+  <header class="hsplit">
+    <div class="hleft">
     <p class="eyebrow">Local government action · Passed or enacted · Source: <a href="https://www.datacenterpolicy.com/" target="_blank" rel="noopener noreferrer">Data Center Policy Database</a></p>
     <h1>Counties with local data center moratoria, bans and zoning rules</h1>
     <p class="lede">Each shaded county has at least one city, town, township or county government that passed a data center moratorium, ban, or zoning or siting rule. Click a county to see what was passed and where it came from.</p>
     <div class="stats" id="stats" aria-live="polite"></div>
+    </div>
+    <aside class="alertcta" aria-labelledby="m-alert-h">
+      <h2 id="m-alert-h">Get an email when new restrictions pass</h2>
+      <p>We&rsquo;ll send an alert when a county or town passes a new data center moratorium, ban or zoning rule.</p>
+      <div class="ssub"><iframe src="https://mappingdatacenters.substack.com/embed" title="Subscribe to Mapping Data Centers on Substack" scrolling="no" loading="lazy"></iframe></div>
+      <p class="alertnote">Free alerts from <i>Mapping Data Centers</i> on Substack, which stores your email address (<a href="https://substack.com/privacy" target="_blank" rel="noopener noreferrer">Substack privacy policy</a>).</p>
+    </aside>
   </header>
 
   <div class="filters" role="group" aria-label="Filter by policy type">
@@ -237,6 +264,7 @@
     <button type="button" class="pn-next" data-go="backlash"><span class="k">Next · 3 of 3</span><span class="t">Backlash next door →</span><span class="d">What sparks a restriction: the next proposal, not the data center already there.</span></button>
   </nav>
 
+  <div class="subbar" aria-label="Email alerts"><p class="sb-label"><b>Get email alerts</b> when new local restrictions pass</p><div class="ssub"><iframe src="https://mappingdatacenters.substack.com/embed" title="Subscribe to Mapping Data Centers on Substack" scrolling="no" loading="lazy"></iframe></div></div>
   <footer>
     <p id="mapnotes"></p>
     <p>Data source: <a href="https://www.datacenterpolicy.com/database" target="_blank" rel="noopener noreferrer">The Data Center Policy Database</a>. Suggested citation: Bridges, Lauren, Grace Gould, Catarina Coelho Herrera, Isabella Scoresone, and Jack Hauger. 2026. <cite>The Data Center Policy Database</cite>. June 1. <a href="https://doi.org/10.17613/PVSTG-4A775" target="_blank" rel="noopener noreferrer">https://doi.org/10.17613/PVSTG-4A775</a>. The database summarizes public policy records and does not guarantee accuracy or completeness.</p>
@@ -460,6 +488,7 @@
       b.onclick = () => { state.shown += 10; const y = body.scrollTop; update(); body.scrollTop = y; };
       body.append(b);
     }
+    if (!sel) { const a = el("a", "subplain", "Subscribe on Substack"); a.href = "https://mappingdatacenters.substack.com/subscribe"; a.target = "_blank"; a.rel = "noopener noreferrer"; body.append(a); }
   }
 
   // ---------- state table ----------
